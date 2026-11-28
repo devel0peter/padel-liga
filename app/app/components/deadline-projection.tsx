@@ -69,7 +69,7 @@ export function DeadlineProjectionSection({
             )}
           </div>
           <div className="grid gap-1">
-            <h4 className="text-sm font-medium">Kiesnének a körváltáskor (3. fekete pont)</h4>
+            <h4 className="text-sm font-medium">3+ fekete pont (a szervező dönt)</h4>
             {view.leaving.length === 0 ? (
               <p className="text-sm text-muted-foreground">Senki.</p>
             ) : (

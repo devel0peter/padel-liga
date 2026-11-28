@@ -33,7 +33,7 @@ const playerA = alias(users, "player_a_user");
 const playerB = alias(users, "player_b_user");
 
 // Id and email stay on the server: only the publish notifications use them.
-type Player = { id: string; name: string; level: string | null; elo: number | null; email: string };
+type Player = { id: string; name: string; level: string | null; elo?: number | null; email: string };
 
 export type GroupPair = {
   pairId: number;
@@ -608,7 +608,7 @@ async function loadPreviousRoundSummaries(
   for (const g of newDraft) {
     for (const pair of g.pairs) {
       for (const u of pair.players) {
-        if (u.elo !== null) currentElos.set(u.id, u.elo);
+        if (u.elo != null) currentElos.set(u.id, u.elo);
       }
     }
   }

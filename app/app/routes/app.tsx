@@ -55,7 +55,7 @@ import {
 } from "~/components/ui/dropdown-menu";
 import { TooltipProvider } from "~/components/ui/tooltip";
 import { getActor } from "~/lib/auth/admin.server";
-import { appNav, navLeagues, roleLabel, type LeagueRef, type NavIcon, type NavItem, type NavSection } from "~/lib/auth/permissions";
+import { adminHome, appNav, navLeagues, roleLabel, type LeagueRef, type NavIcon, type NavItem, type NavSection } from "~/lib/auth/permissions";
 import { initials } from "~/lib/auth/rules";
 import { requireUser } from "~/lib/auth/session.server";
 import { leagueFromPath, switchLeaguePath } from "~/lib/leagues";
@@ -92,6 +92,8 @@ export async function loader({ request }: Route.LoaderArgs) {
     // The user chip's second line (D181).
     shellTeam(user.id),
   ]);
+  // "Csak szervezőként használom" (Peter, 2026-11-28): only while the account organizes.
+  const organizerOnly = user.organizerOnly && leagues.length > 0;
   const urlSlug = leagueFromPath(new URL(request.url).pathname);
   const activeLeague = leagues.find((l) => l.slug === urlSlug) ?? leagues[0] ?? null;
   const [leagueMeta, orgHome] = await Promise.all([
@@ -111,8 +113,10 @@ export async function loader({ request }: Route.LoaderArgs) {
     leagueMeta,
     organizerWaitingCount: orgHome.total,
     unread,
-    tableHref,
-    team,
+    tableHref: organizerOnly ? null : tableHref,
+    team: organizerOnly ? null : team,
+    organizerOnly,
+    organizerHome: organizerOnly ? adminHome(actor) : null,
   };
 }
 
@@ -315,20 +319,28 @@ function TabBar({
   initials,
   imageUrl,
   team,
+  organizerHome,
 }: {
   tableHref: string | null;
   unread: number;
   initials: string;
   imageUrl: string | null;
   team: ShellTeam | null;
+  // Set for an organizer who doesn't play: their overview instead of the player pages.
+  organizerHome: string | null;
 }) {
   const { pathname } = useLocation();
-  const tabs = [
-    { to: "/home", label: "Kezdőlap", icon: House },
-    ...(tableHref ? [{ to: tableHref, label: "Tabella", icon: Trophy }] : []),
-    { to: "/leagues", label: "Ligáim", icon: Shield },
-    { to: "/notifications", label: "Értesítések", icon: Bell },
-  ];
+  const tabs = organizerHome
+    ? [
+        { to: organizerHome, label: "Szervezés", icon: LayoutDashboard },
+        { to: "/notifications", label: "Értesítések", icon: Bell },
+      ]
+    : [
+        { to: "/home", label: "Kezdőlap", icon: House },
+        ...(tableHref ? [{ to: tableHref, label: "Tabella", icon: Trophy }] : []),
+        { to: "/leagues", label: "Ligáim", icon: Shield },
+        { to: "/notifications", label: "Értesítések", icon: Bell },
+      ];
   const item = (active: boolean) =>
     cn(
       "relative flex min-h-11 min-w-0 flex-col items-center justify-start gap-1 px-0.5 text-[11px] no-underline",
@@ -371,7 +383,7 @@ function TabBar({
 }
 
 export default function AppShell({ loaderData }: Route.ComponentProps) {
-  const { actor, leagues, leagueMeta, unread, tableHref, ...profile } = loaderData;
+  const { actor, leagues, leagueMeta, unread, tableHref, organizerOnly, organizerHome, ...profile } = loaderData;
   const { pathname, search } = useLocation();
   const base = appNav(actor, leagues, leagueFromPath(pathname), leagueMeta);
   // The player's own pages first, as on the mockups: Kezdőlap, Tabella and
@@ -380,13 +392,15 @@ export default function AppShell({ loaderData }: Route.ComponentProps) {
     if (i !== 0) return section;
     const [home, ...rest] = section.items;
     const permission = home!.permission;
+    const profileItem: NavItem = { label: "Profil", to: "/profile", icon: "profile", permission };
+    // An organizer who doesn't play: no player pages, only Értesítések and Profil.
+    if (organizerOnly) return { ...section, items: [...rest.filter((r) => r.to === "/notifications"), profileItem] };
     const table: NavItem[] = tableHref
       ? [
           { label: "Tabella", to: tableHref, icon: "leagues", permission },
           { label: "Ranglista", to: `${tableHref}/rankings`, icon: "rankings", permission },
         ]
       : [];
-    const profileItem: NavItem = { label: "Profil", to: "/profile", icon: "profile", permission };
     return { ...section, items: [home!, ...table, ...rest, profileItem] };
   });
   return (
@@ -431,7 +445,14 @@ export default function AppShell({ loaderData }: Route.ComponentProps) {
           <main className="pb-24 md:pb-0">
             <Outlet />
           </main>
-          <TabBar tableHref={tableHref} unread={unread} initials={profile.initials} imageUrl={profile.imageUrl} team={profile.team} />
+          <TabBar
+            tableHref={tableHref}
+            unread={unread}
+            initials={profile.initials}
+            imageUrl={profile.imageUrl}
+            team={profile.team}
+            organizerHome={organizerHome}
+          />
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

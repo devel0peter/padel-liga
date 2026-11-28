@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `organizer_only` integer DEFAULT false NOT NULL;

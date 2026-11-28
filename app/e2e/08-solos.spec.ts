@@ -16,7 +16,8 @@ test("13. the Szervező pairs two players who look for a partner on Játékosok"
   await visit(page, "/admin/leagues/minta/solos");
   await expect(page).toHaveURL(/\/admin\/leagues\/minta\/players\?filter=seeking$/);
   await expect(page.getByRole("link", { name: "Párt keres (2)" })).toHaveAttribute("aria-current", "page");
-  await expect(content(page)).not.toContainText("@example.test");
+  // The organizer writes to players (D187): their addresses are on the page.
+  await expect(content(page).locator('a[href^="mailto:"]').first()).toBeVisible();
   // The second league's player, who looks for a partner there, isn't listed here (#331).
   await expect(content(page)).not.toContainText("Idegen Ilona");
 

@@ -1,11 +1,11 @@
+import { Fragment } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronRight, RefreshCw, Search, Send, Sparkles, TriangleAlert } from "lucide-react";
 import { data, Form, Link, useLocation, useNavigation, useSearchParams, useSubmit } from "react-router";
 
 import type { Route } from "./+types/admin.round";
 import { Page, PageHeader, SectionLabel, Segmented, StatusPill as BlockStatusPill } from "~/components/blocks";
 import { DeadlineProjectionSection } from "~/components/deadline-projection";
-import { StatusPill } from "~/components/my-group";
-import { PairNames } from "~/components/person-link";
+import { PairNames, PersonLink } from "~/components/person-link";
 import { RoundStatusSection } from "~/components/round-status";
 import {
   AlertDialog,
@@ -53,7 +53,7 @@ import {
 import { getLeague } from "~/lib/leagues.server";
 import { filterMatches, OVERVIEW_STATUSES, parseFilter, STUCK_TEXT } from "~/lib/match-overview";
 import { phaseOverview, type OverviewMatch } from "~/lib/match-overview.server";
-import { groupLine } from "~/lib/matches";
+import { groupLine, type Tone } from "~/lib/matches";
 import { clubMatchCounts } from "~/lib/organizer-stats.server";
 import { article, versusText } from "~/lib/results";
 import { LIST_ANCHOR } from "~/lib/round-status";
@@ -345,7 +345,7 @@ function MatchFilters({
     Boolean(filter.q);
 
   return (
-    <div className="grid gap-2" role="group" aria-label="Szűrők">
+    <div className="grid gap-3 rounded-2xl bg-surface p-4" role="group" aria-label="Szűrők">
       <div className="relative max-w-sm">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -354,14 +354,14 @@ function MatchFilters({
           placeholder="Játékos neve..."
           value={filter.q ?? ""}
           onChange={(e) => set("q", e.target.value || null)}
-          className="pl-8"
+          className="h-11 border-transparent bg-surface-2 pl-8 text-base"
         />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {running && (
           <Button
-            variant={filter.stuck ? "default" : "outline"}
-            size="sm"
+            variant={filter.stuck ? "default" : "secondary"}
+            className="h-11 rounded-md px-3.5"
             aria-pressed={filter.stuck}
             onClick={() => set("stuck", filter.stuck ? null : "1")}
           >
@@ -370,7 +370,7 @@ function MatchFilters({
           </Button>
         )}
         <Select value={filter.group === null ? ALL : String(filter.group)} onValueChange={(v) => set("group", v === ALL ? null : v)}>
-          <SelectTrigger size="sm" aria-label="Csoport" className="w-40">
+          <SelectTrigger aria-label="Csoport" className="h-11 border-transparent bg-surface-2 text-sm text-foreground w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -383,7 +383,7 @@ function MatchFilters({
           </SelectContent>
         </Select>
         <Select value={filter.week === null ? ALL : String(filter.week)} onValueChange={(v) => set("week", v === ALL ? null : v)}>
-          <SelectTrigger size="sm" aria-label="Hét" className="w-32">
+          <SelectTrigger aria-label="Hét" className="h-11 border-transparent bg-surface-2 text-sm text-foreground w-32">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -396,7 +396,7 @@ function MatchFilters({
           </SelectContent>
         </Select>
         <Select value={filter.status ?? ALL} onValueChange={(v) => set("status", v === ALL ? null : v)}>
-          <SelectTrigger size="sm" aria-label="Állapot" className="w-full max-w-64 sm:w-64">
+          <SelectTrigger aria-label="Állapot" className="h-11 border-transparent bg-surface-2 text-sm text-foreground w-full max-w-64 sm:w-64">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -410,7 +410,7 @@ function MatchFilters({
         </Select>
         {running && (
           <Select value={filter.deadline ?? ALL} onValueChange={(v) => set("deadline", v === ALL ? null : v)}>
-            <SelectTrigger size="sm" aria-label="Ha most lenne a határidő" className="w-full max-w-64 sm:w-64">
+            <SelectTrigger aria-label="Ha most lenne a határidő" className="h-11 border-transparent bg-surface-2 text-sm text-foreground w-full max-w-64 sm:w-64">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -433,33 +433,56 @@ function MatchFilters({
   );
 }
 
+// One match of the round (#307 follow-up, Peter 2026-11-28): the two pairs on
+// their own lines, the state as a pill (and why it is stuck), one muted line
+// with the last step and who stepped, the deadline projection, and the way in.
+const STATE_TONE: Record<Tone, "success" | "warning" | "neutral"> = { done: "success", todo: "warning", waiting: "neutral" };
+
+function PairLine({ players, name }: { players: readonly { id: string; name: string }[]; name: string }) {
+  if (players.length === 0) return <span className="break-words">{name}</span>;
+  return (
+    <span className="break-words">
+      {players.map((p, i) => (
+        <Fragment key={p.id}>
+          {i > 0 && <span className="text-muted-foreground"> / </span>}
+          <PersonLink id={p.id} name={p.name || "Névtelen"} />
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 function MatchRow({ m, slug, backUrl }: { m: OverviewMatch & { projection: string | null }; slug: string; backUrl: string }) {
   return (
-    <li className="grid gap-1.5 rounded-md border p-3 text-sm" aria-label={`${m.names.a} – ${m.names.b}`}>
-      <p className="font-medium break-words">
-        {m.players.a.length === 0 || m.players.b.length === 0 ? (
-          versusText(m.names.a, m.names.b)
-        ) : (
-          <>
-            <PairNames players={m.players.a} /> {article(m.names.b)} <PairNames players={m.players.b} /> ellen
-          </>
-        )}
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        <StatusPill label={m.label} tone={m.tone} />
-        {m.stuck && <Badge variant="destructive">{STUCK_TEXT[m.stuck]}</Badge>}
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 rounded-xl bg-surface px-4 py-3.5 text-sm" aria-label={`${m.names.a} – ${m.names.b}`}>
+      <div className="grid gap-0.5 text-[15px] font-semibold">
+        <PairLine players={m.players.a} name={m.names.a} />
+        <span className="text-xs font-normal text-muted-foreground">ellen</span>
+        <PairLine players={m.players.b} name={m.names.b} />
       </div>
-      <p className="text-muted-foreground">
-        {m.lastActivity ? `Utolsó lépés: ${formatDateTime(m.lastActivity)}` : "Még nincs lépés"} · {m.activity}
-      </p>
-      {m.projection && <p className="text-muted-foreground italic">{m.projection}</p>}
       <Link
         to={`/admin/leagues/${slug}/matches/${m.id}?back=${encodeURIComponent(backUrl)}`}
-        className="inline-flex w-fit items-center gap-1 font-semibold underline"
+        aria-label="Meccs megnyitása"
+        className="flex size-11 items-center justify-center self-start rounded-full bg-surface-2 text-foreground no-underline transition-colors hover:bg-surface-3"
       >
-        Meccs megnyitása
-        <ChevronRight className="size-4" />
+        <ChevronRight aria-hidden className="size-5" />
       </Link>
+      <div className="col-span-2 flex flex-wrap gap-1.5">
+        <BlockStatusPill tone={STATE_TONE[m.tone]} className="whitespace-normal">
+          {m.label}
+        </BlockStatusPill>
+        {m.stuck && (
+          <BlockStatusPill tone="danger" className="whitespace-normal">
+            {STUCK_TEXT[m.stuck]}
+          </BlockStatusPill>
+        )}
+      </div>
+      <div className="col-span-2 grid gap-0.5 text-caption text-muted-foreground">
+        <p className="m-0">
+          {m.lastActivity ? `Utolsó lépés: ${formatDateTime(m.lastActivity)}` : "Még nincs lépés"} · {m.activity}
+        </p>
+        {m.projection && <p className="m-0">{m.projection}</p>}
+      </div>
     </li>
   );
 }
@@ -655,10 +678,10 @@ export default function AdminRound({ loaderData, actionData }: Route.ComponentPr
                   if (weeks.length === 0) return null;
                   return (
                     <section key={g} className="grid max-w-3xl gap-3" aria-label={groupLine(g, overview.groupCount)}>
-                      <h2 className="font-display text-lg font-bold">{groupLine(g, overview.groupCount)}</h2>
+                      <h2 className="m-0 text-lg font-bold">{groupLine(g, overview.groupCount)}</h2>
                       {weeks.map((w) => (
                         <div key={w.week} className="grid gap-2">
-                          <h3 className="text-xs font-semibold text-muted-foreground">
+                          <h3 className="type-label m-0 text-muted-foreground">
                             {w.week}. hét · {weekRange(overview.phaseStartsAt, w.week)}
                           </h3>
                           <ul className="grid gap-2">

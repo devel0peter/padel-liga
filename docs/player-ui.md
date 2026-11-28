@@ -88,7 +88,7 @@ Sources: [spec.md](spec.md) sections 3–9, 13, 14, 16, 17; [szabalyzat.md](szab
 
 | # | Requirement | Source |
 |---|---|---|
-| L1 | The league page ("Tabella", in the app shell, D134) uses the same table (section 2) and fixture list (section 3) per group. Every group is open, under its division's name with the division's dot; two columns of divisions on wide screens; the legend is one line at the bottom. On a phone a "Csoportok / Ranglista" switch at the top leads to the Ranglista. | spec 14, D85, D143, D183 |
+| L1 | The league page ("Tabella", in the app shell, D134) uses the same table (section 2) and fixture list (section 3) per group. Every group is open, under its division's name with the division's dot, one under the other on every screen (Peter, 2026-11-28); the legend is one line at the bottom. On a phone a "Csoportok / Ranglista" switch at the top leads to the Ranglista. | spec 14, D85, D143, D183 |
 | L2 | At 390 px pair names don't break into four lines; at desktop width the table doesn't spread its numbers across the page. | Peter, 2026-11-07 |
 | L3 | A Ranglista: players and pairs by Élő-pont as pill tabs, the viewer marked, each name linking its profile; on a phone the Tabella's second view, on wider screens its own sidebar item. The first 16 rows, then "Még N játékos". Wider screens add each row's pair and division, an "Élő-pontod" card (place and last change) and "Mi az Élő-pont?". Ties share a place until #345. | Peter, 2026-11-07 (D137); 2026-11-27 (D183, mockup P05) |
 | L4 | "Hogyan működik a létra?" is behind a "?" at the end of the Tabella's legend line, in a tooltip (hover, tap or focus). | Peter, 2026-11-08 (D138) |

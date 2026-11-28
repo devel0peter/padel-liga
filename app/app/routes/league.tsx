@@ -75,7 +75,7 @@ function GroupCard({ group }: { group: LadderGroup }) {
   return (
     <section
       aria-label={`${group.number}. csoport`}
-      className={cn("flex break-inside-avoid flex-col gap-3 rounded-2xl bg-surface p-4 md:p-5", group.mine && "inset-ring inset-ring-ball/40")}
+      className={cn("flex flex-col gap-3 rounded-2xl bg-surface p-4 md:p-5", group.mine && "inset-ring inset-ring-ball/40")}
     >
       <div className="flex items-center justify-between gap-3">
         <h3 className="m-0 text-lg font-bold">{group.number}. csoport</h3>
@@ -173,8 +173,8 @@ export default function League({ loaderData: page }: Route.ComponentProps) {
     <Page>
       <PageHeader eyebrow={`${where} · ${round}`} title="Tabella" />
       <TableSwitch slug={slug} value="groups" />
-      {/* Down the ladder, band by band; two columns on wide screens. */}
-      <div className="gap-x-8 lg:columns-2 [&>*]:mb-6">
+      {/* Down the ladder, band by band, every group under the other (Peter, 2026-11-28). */}
+      <div className="flex max-w-3xl flex-col gap-6">
         {page.bands.map((band, i) => (
           <Band key={band.division} band={band} top={i === 0 && band.division === "bronz"} />
         ))}

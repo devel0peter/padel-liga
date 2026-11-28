@@ -81,7 +81,9 @@ test("23. Meccsek: every match with its status, the stuck filter, one match's lo
   const log = match.getByRole("region", { name: "Napló" });
   await expect(log.getByRole("listitem")).toHaveCount(2);
   await expect(log).toContainText(anna.name);
-  await expect(match).not.toContainText("@example.test");
+  // The four addresses to write to while the round runs, and one email to all four (D187).
+  await expect(match.locator('a[href^="mailto:"]:not([href*=","])')).toHaveCount(4);
+  await expect(match.getByRole("link", { name: "Levél mind a négy játékosnak" })).toHaveAttribute("href", /^mailto:[^?]+,[^?]+,[^?]+,[^?]+\?/);
 
   // The stuck one: its single step, by its player.
   await visit(page, `${LIST}/${stuck.id}`);

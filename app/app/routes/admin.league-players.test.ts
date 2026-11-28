@@ -118,10 +118,10 @@ describe("Játékosok (#301)", () => {
     expect((await page("", cookie)).counts).toEqual({ no_pair: 4, seeking: 2, paired: 4, entered: 2, not_entered: 6, missing: 1 });
   });
 
-  it("shows no email address; phone numbers to call (D126)", async () => {
+  it("shows phone numbers to call and email addresses to write (D126, D187)", async () => {
     for (const cookie of [await cookieFor("admin", "superadmin"), await cookieFor("szervezo", "player", 1)]) {
       const all = await page("", cookie);
-      expect(JSON.stringify(all)).not.toContain("@");
+      expect(all.rows.find((r: any) => r.id === "a")?.email).toContain("@");
       expect(all.rows.find((r: any) => r.id === "a")?.phone).toBe("+36 30 123 4567");
     }
   });

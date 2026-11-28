@@ -75,3 +75,8 @@ export async function hasGoogleLogin(userId: string): Promise<boolean> {
 export async function setProfileImage(userId: string, imageUrl: string | null): Promise<void> {
   await db.update(users).set({ imageUrl }).where(eq(users.id, userId));
 }
+
+// "Csak szervezőként használom" (Peter, 2026-11-28): the menus hide the player pages.
+export async function setOrganizerOnly(userId: string, on: boolean): Promise<void> {
+  await db.update(users).set({ organizerOnly: on }).where(eq(users.id, userId));
+}

@@ -29,6 +29,7 @@ export type MessageKind =
   | "stuck_reminder"
   | "match_digest"
   | "match_tomorrow"
+  | "match_result_reminder"
   | "strike_warning"
   | "season_start"
   | "round_extended"

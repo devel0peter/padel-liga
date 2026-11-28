@@ -1,8 +1,10 @@
+import { resolutionCutoff } from "@padel-liga/rules";
 import { and, eq, gt, gte, inArray, isNull } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import { db } from "~/db/client.server";
 import { jobRuns, matches, matchReminders, notifications, users } from "~/db/schema";
+import { isAnonymizedEmail } from "~/lib/account-deletion";
 import { reminderEmailInserts, type ReminderEmail } from "~/lib/email/outbox.server";
 import { runningMatches, type RunningMatch } from "~/lib/matches.server";
 import { logWarn } from "~/lib/log";
@@ -21,6 +23,8 @@ import {
   MATCH_REMINDER_EMAILS,
   morningKey,
   reminderMessage,
+  resultReminderDue,
+  resultReminderMessage,
   tomorrowDue,
   tomorrowMessage,
   type DigestItem,
@@ -39,7 +43,7 @@ import {
 // the next run of the same morning or evening. A run overlapping another
 // fails that batch on the claim's key and makes nothing twice.
 
-type Kind = DigestReminder | "match_tomorrow";
+type Kind = DigestReminder | "match_tomorrow" | "match_result_reminder";
 type Claim = { matchId: number; kind: Kind; slot: number };
 type Items = { kind: StoredKind; messages: { userId: string; message: Message }[] };
 type Work = { claims: Claim[]; items: Items[]; emails: ReminderEmail[]; sends: boolean };
@@ -55,9 +59,10 @@ const ID_CHUNK = 90;
 
 const key = (c: Claim) => `${c.matchId}:${c.kind}:${c.slot}`;
 const players = (m: RunningMatch) => [...m.pairs.a, ...m.pairs.b];
+const activePlayers = (m: RunningMatch) => players(m).filter((p) => !isAnonymizedEmail(p.email));
 
-// The reminders of these kinds already made for matches not past their
-// deadline (the only ones running). One query, no list of ids bound.
+// The reminders of these kinds already made for matches whose deadline
+// resolution hasn't run yet. One query, no list of ids bound.
 async function claimedOf(kinds: readonly Kind[], now: Date): Promise<Set<string>> {
   const rows = await db
     .select({ matchId: matchReminders.matchId, kind: matchReminders.kind, slot: matchReminders.slot })
@@ -65,7 +70,7 @@ async function claimedOf(kinds: readonly Kind[], now: Date): Promise<Set<string>
     .where(
       and(
         inArray(matchReminders.kind, [...kinds]),
-        inArray(matchReminders.matchId, db.select({ id: matches.id }).from(matches).where(gte(matches.deadline, now))),
+        inArray(matchReminders.matchId, db.select({ id: matches.id }).from(matches).where(gte(matches.deadline, resolutionCutoff(now)))),
       ),
     );
   return new Set(rows.map(key));
@@ -180,6 +185,40 @@ export async function queueTomorrowReminders(
     return [{ claims: [claim], items: [{ kind: "match_tomorrow", messages: players(m).map((p) => ({ userId: p.id, message })) }], emails, sends: true }];
   });
   return commit(work, ["match_tomorrow"], now, budget);
+}
+
+/**
+ * One-time result reminder (#430): on the 2nd Budapest morning after a match's
+ * agreed time passed without a result, to all four active (non-deleted)
+ * players of the match, in the app, by push (topic Emlékeztetők) and as a
+ * standalone email (not in the digest). Claimed with slot = 0 so at most one
+ * ever goes out per match, even if the time is changed afterwards.
+ */
+export async function queueResultReminders(now: Date, running: RunningMatch[], budget: Budget): Promise<{ sent: number; left: number }> {
+  const due = running.filter((m) => resultReminderDue(m, now));
+  if (due.length === 0) return { sent: 0, left: 0 };
+  if (!fits(budget, 1)) return { sent: 0, left: due.length };
+  const claimed = await claimedOf(["match_result_reminder"], now);
+  const work = due.flatMap((m): Work[] => {
+    const claim: Claim = { matchId: m.id, kind: "match_result_reminder", slot: 0 };
+    if (claimed.has(key(claim))) return [];
+    const message = resultReminderMessage({ matchId: m.id });
+    const people = activePlayers(m);
+    const emails: ReminderEmail[] = people.map((p) => ({
+      kind: "match_result_reminder",
+      toEmail: p.email,
+      input: { to: p.firstName || p.name, matchId: m.id },
+    }));
+    return [
+      {
+        claims: [claim],
+        items: [{ kind: "match_result_reminder", messages: people.map((p) => ({ userId: p.id, message })) }],
+        emails,
+        sends: true,
+      },
+    ];
+  });
+  return commit(work, ["match_result_reminder"], now, budget);
 }
 
 // What sendDigests needs: the take, the players, the suppressed addresses and
@@ -309,15 +348,21 @@ export async function runMatchReminders(
     const reminders = await queueDigestReminders(now, running, budget);
     if (reminders.sent) done.push(`${reminders.sent} match reminders`);
     if (reminders.left) left.push(`${reminders.left} matches' reminders`);
-    else if (emails.digest) {
-      const digests = await sendDigests(now, budget);
-      if (digests === null) left.push("the digest");
-      else done.push(`${digests} digest emails`);
-    } else if (fits(budget, 1)) {
-      await morningDone(now);
-      rememberMorningDone(now);
+    const resultReminders = await queueResultReminders(now, running, budget);
+    if (resultReminders.sent) done.push(`result reminders for ${resultReminders.sent} matches`);
+    if (resultReminders.left) left.push(`result reminders for ${resultReminders.left} matches`);
+    if (!reminders.left && !resultReminders.left) {
+      if (emails.digest) {
+        const digests = await sendDigests(now, budget);
+        if (digests === null) left.push("the digest");
+        else done.push(`${digests} digest emails`);
+      } else if (fits(budget, 1)) {
+        await morningDone(now);
+        rememberMorningDone(now);
+      } else {
+        left.push("the morning's done mark");
+      }
     }
-    else left.push("the morning's done mark");
   }
   if (tomorrow) {
     const t = await queueTomorrowReminders(now, running, budget, emails.tomorrow);

@@ -529,6 +529,28 @@ export function matchTomorrow(input: { to: string; opponents: string; matchId: n
   );
 }
 
+// One reminder to enter the result on the 2nd Budapest morning after the
+// match's agreed time passed without one (#430). Names nobody else and shows
+// no other player's email or phone. Includes an unsubscribe link.
+export function matchResultReminder(input: { to: string; matchId: number }, unsubscribeUrl: string): Email {
+  const link = `${SITE_URL}/matches/${input.matchId}`;
+  return buildPlain(
+    `Megvolt a meccsetek? – ${SITE_NAME}`,
+    [
+      input.to ? `Szia ${input.to}!` : "Szia!",
+      "Megvolt a meccsetek? Írjátok be az eredményt a meccs oldalán.",
+      "A meccs oldala:",
+      link,
+      SIGNATURE,
+    ],
+    [link],
+    footer(
+      `Azért kaptad ezt a levelet, mert a pároddal játszol a ${SITE_URL.replace("https://", "")} ligájában. Az értesítéseket a profilodban állíthatod be.`,
+      unsubscribeUrl,
+    ),
+  );
+}
+
 // Morning summary of the previous Budapest day's sign-up events for a league's
 // organizers (#383). No player names or contact data.
 export function newSignupsDaily(input: {

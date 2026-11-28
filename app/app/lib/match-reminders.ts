@@ -3,7 +3,7 @@
 // the D1 side is match-reminders.server.ts. Times are Budapest wall-clock
 // days and hours, so the daylight-saving change moves nothing (D75).
 
-import { addDays, budapestClock, budapestDay, type SchedulingEventKind, type SchedulingState } from "@padel-liga/rules";
+import { addDays, budapestClock, budapestDay, resolutionDue, type SchedulingEventKind, type SchedulingState } from "@padel-liga/rules";
 
 import { formatClockTime, formatDeadline, formatWeekdayDate } from "./format";
 import { withArticle } from "./groups";
@@ -101,6 +101,31 @@ export function tomorrowDue(m: Pick<ReminderMatch, "status" | "state">, now: Dat
   return budapestDay(m.state.slot) === addDays(budapestDay(now), 1) && m.state.slot.getTime() > now.getTime();
 }
 
+export type ResultReminderMatch = {
+  status: string;
+  state: SchedulingState;
+  deadline: Date;
+  withdrawn?: boolean;
+  openNoShow?: boolean;
+};
+
+/**
+ * Whether the one-time result reminder (#430) is due for a match:
+ * - has an agreed time (accepted slot or fixed agreed time, D148) that has started;
+ * - still has no result (status open/scheduled; not result_pending/disputed/final);
+ * - neither pair withdrawn, no open "Nem jöttek el" report;
+ * - the round's deadline resolution hasn't run yet (now < resolutionDue(deadline));
+ * - it is at least the 2nd Budapest morning after the agreed time's day (e.g. Tue 18:00 -> Thu 07:00).
+ * Whether it already went out (at most once per match, slot = 0) is the caller's.
+ */
+export function resultReminderDue(m: ResultReminderMatch, now: Date): boolean {
+  if (m.withdrawn || m.openNoShow) return false;
+  if (!UNPLAYED.includes(m.status) || m.state.status !== "scheduled") return false;
+  if (now.getTime() >= resolutionDue(m.deadline).getTime()) return false;
+  if (m.state.slot.getTime() > now.getTime()) return false;
+  return budapestDay(now) >= addDays(budapestDay(m.state.slot), 2);
+}
+
 // --- Texts -------------------------------------------------------------------
 // In the app, by push and in the digest; no names (a lock screen is not a
 // private place). Each links to the match page.
@@ -140,6 +165,16 @@ export function tomorrowMessage(input: { matchId: number; slot: Date; venue: str
   return {
     title: "Holnap meccs",
     body: `Holnap (${formatWeekdayDate(input.slot)}) ${formatClockTime(input.slot)}${where ? `, ${where}` : ""}. Jó játékot!`,
+    url: matchUrl(input.matchId),
+  };
+}
+
+// One-time reminder to enter the result 2nd morning after agreed time (#430).
+// Short, informal, no names or score.
+export function resultReminderMessage(input: { matchId: number }): Message {
+  return {
+    title: "Megvolt a meccsetek?",
+    body: "Írjátok be az eredményt a meccs oldalán.",
     url: matchUrl(input.matchId),
   };
 }

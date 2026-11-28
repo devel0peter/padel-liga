@@ -9,6 +9,7 @@ import {
   mergeRanges,
   proposalErrors,
   proposalKind,
+  resolutionCutoff,
   resultActions,
   SCHEDULING_EVENT_KINDS,
   schedulingActions,
@@ -33,7 +34,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 
 import { db } from "~/db/client.server";
 import { rowSelect } from "~/db/insert-select";
-import { clubs, groupPairs, groups, leagues, matchEvents, matches, pairs, seasonPhases, seasons, users } from "~/db/schema";
+import { clubs, groupPairs, groups, leagues, matchEvents, matches, noShowReports, pairs, seasonPhases, seasons, users } from "~/db/schema";
 import { queueMatchEmails } from "~/lib/email/outbox.server";
 import { slotErrorText, storedRanges, toStoredRanges, type StoredSlots } from "~/lib/slot-ranges";
 import {
@@ -481,6 +482,8 @@ export type RunningMatch = {
   state: SchedulingState;
   kinds: SchedulingEventKind[];
   venue: string | null;
+  // A "Nem jöttek el" report is waiting for the organizer (#430).
+  openNoShow: boolean;
   // Pair a's and pair b's players (emails go only to the outbox).
   pairs: { a: [Person, Person]; b: [Person, Person] };
 };
@@ -494,10 +497,12 @@ function chunked<T>(list: readonly T[]): T[][] {
 }
 
 /**
- * Every match of a published group whose phase deadline hasn't passed, with
- * its state, its log's kinds, the venue and both pairs' players, for the
- * reminders (#31). A withdrawn pair's matches (#34) are left out. A few queries for the whole league: the matches, then the
- * players and the logs in chunks of 90 ids (D1: 100 bound parameters).
+ * Every match of a published group whose phase deadline resolution hasn't run
+ * yet, with its state, its log's kinds, the venue, whether a no-show report is
+ * open, and both pairs' players, for the reminders (#31, #430). A withdrawn
+ * pair's matches (#34) are left out. A few queries for the whole league: the
+ * matches, then the players and the logs in chunks of 90 ids (D1: 100 bound
+ * parameters).
  */
 export async function runningMatches(now = new Date()): Promise<RunningMatch[]> {
   const rows = await db
@@ -505,14 +510,25 @@ export async function runningMatches(now = new Date()): Promise<RunningMatch[]> 
     .from(matches)
     .innerJoin(groups, eq(groups.id, matches.groupId))
     .innerJoin(seasonPhases, and(eq(seasonPhases.seasonId, groups.seasonId), eq(seasonPhases.number, groups.phase)))
-    .where(and(isNotNull(groups.publishedAt), gte(matches.deadline, now)))
+    .where(and(isNotNull(groups.publishedAt), gte(matches.deadline, resolutionCutoff(now))))
     .orderBy(asc(matches.id));
   if (rows.length === 0) return [];
   const members = new Map<number, PairPlayers[]>();
   for (const ids of chunked([...new Set(rows.map((r) => r.match.groupId))]))
     for (const [groupId, list] of await groupMembers(ids)) members.set(groupId, list);
   const events = new Map<number, StoredEvent[]>();
-  for (const ids of chunked(rows.map((r) => r.match.id))) for (const [id, list] of await eventsOf(ids)) events.set(id, list);
+  const openNoShows = new Set<number>();
+  for (const ids of chunked(rows.map((r) => r.match.id))) {
+    const [ev, ns] = await Promise.all([
+      eventsOf(ids),
+      db
+        .selectDistinct({ matchId: noShowReports.matchId })
+        .from(noShowReports)
+        .where(and(eq(noShowReports.status, "open"), inArray(noShowReports.matchId, ids))),
+    ]);
+    for (const [id, list] of ev) events.set(id, list);
+    for (const r of ns) openNoShows.add(r.matchId);
+  }
   const states = new Map(
     rows.map(({ match: m }) => [m.id, schedulingState((events.get(m.id) ?? []).map((e) => toSchedulingEvent(e, m.pairA)), now)]),
   );
@@ -533,6 +549,7 @@ export async function runningMatches(now = new Date()): Promise<RunningMatch[]> 
         state,
         kinds: (events.get(m.id) ?? []).map((e) => e.kind),
         venue: state.status === "scheduled" ? (venues.get(state.clubId ?? -1) ?? null) : null,
+        openNoShow: openNoShows.has(m.id),
         pairs: { a: a.players, b: b.players },
       },
     ];

@@ -24,6 +24,7 @@ const KIND_LABELS: Partial<Record<MessageKind, string>> = {
   stuck_reminder: "Emlékeztető elakadtaknak",
   match_digest: "Napi összefoglaló",
   match_tomorrow: "Holnap meccs",
+  match_result_reminder: "Eredmény-emlékeztető",
   match_result: "Eredmény megerősítése",
   strike_warning: "Figyelmeztetés: 2. fekete pont",
   season_start: "Indul a szezon",

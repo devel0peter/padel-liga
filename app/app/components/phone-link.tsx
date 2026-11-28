@@ -1,4 +1,4 @@
-import { Phone } from "lucide-react";
+import { Mail, Phone } from "lucide-react";
 
 import { telHref } from "~/lib/matches";
 import { cn } from "~/lib/utils";
@@ -12,6 +12,18 @@ export function PhoneLink({ phone, className }: { phone: string; className?: str
     <a href={telHref(phone)} className={cn("inline-flex items-center gap-1 text-sm whitespace-nowrap underline", className)}>
       <Phone className="size-3.5 shrink-0" aria-hidden />
       {phone}
+    </a>
+  );
+}
+
+// A player's email address on an organizer page (D187, Peter 2026-11-28): tap
+// to write in the organizer's own mail app. Same pages as the phone.
+export function EmailLink({ email, className }: { email: string | null; className?: string }) {
+  if (!email) return null;
+  return (
+    <a href={`mailto:${email}`} className={cn("inline-flex min-w-0 items-center gap-1 text-sm underline [overflow-wrap:anywhere]", className)}>
+      <Mail className="size-3.5 shrink-0" aria-hidden />
+      {email}
     </a>
   );
 }

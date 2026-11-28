@@ -28,6 +28,8 @@ const KIND_LABELS: Partial<Record<MessageKind, string>> = {
   strike_warning: "Figyelmeztetés: 2. fekete pont",
   season_start: "Indul a szezon",
   round_extended: "Meghosszabbított kör",
+  partner_change: "Állandó partnercsere",
+  new_signups_daily: "Új jelentkezők napi összefoglaló",
 };
 
 export function kindLabel(kind: string): string {

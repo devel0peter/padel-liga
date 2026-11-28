@@ -6,7 +6,7 @@
 // Runs after 16-public-ladder (every pair still at zero) and 17-match-overview.
 import { expect, test, type Page } from "@playwright/test";
 
-import { ORGANIZER, PAIRS, as, content, d1, logOffset, visit, waitForEmails, type Player } from "./support";
+import { ORGANIZER, PAIRS, as, content, d1, logOffset, surname, visit, waitForEmails, type Player } from "./support";
 
 const anna = PAIRS.p1[0];
 
@@ -25,17 +25,15 @@ function annasMatches(): { id: number; week: number; opponents: Player[] }[] {
   });
 }
 
-// The match as the organizer pages name it (#202, #220): "X a Y ellen", the
-// 1st pair first, "az" before a vowel.
-function versus(matchId: number): string {
+// The match's card on the round page (D187): named by both pairs' players, the 1st pair first.
+function cardName(matchId: number): string {
   const [r] = d1(
     `select ua.name as a1, ub.name as a2, va.name as b1, vb.name as b2 from matches m
      join pairs pa on pa.id = m.pair_a join users ua on ua.id = pa.player_a join users ub on ub.id = pa.player_b
      join pairs pb on pb.id = m.pair_b join users va on va.id = pb.player_a join users vb on vb.id = pb.player_b
      where m.id = ${matchId}`,
   ) as { a1: string; a2: string; b1: string; b2: string }[];
-  const b = `${r!.b1} – ${r!.b2}`;
-  return `${r!.a1} – ${r!.a2} ${/^[aáeéiíoóöőuúüű]/i.test(b) ? "az" : "a"} ${b} ellen`;
+  return `${r!.a1} – ${r!.a2} – ${r!.b1} – ${r!.b2}`;
 }
 
 const status = (page: Page) => page.getByRole("region", { name: "Állapot" });
@@ -74,7 +72,7 @@ test("22. record → confirm: an invalid score refused, the email, played for bo
   // Before any result the group card on Kezdőlap has the table without places (#201, #220, D133).
   await visit(player.page, "/home");
   const table = content(player.page).getByRole("table", { name: "Tabella" });
-  await expect(table.getByRole("row").filter({ hasText: "(ti)" })).toContainText(anna.name);
+  await expect(table.getByRole("row").filter({ hasText: "(ti)" })).toContainText(surname(anna));
   await expect(content(player.page)).toContainText("Még nincs végleges eredmény: a sorrend a kiemelés.");
 
   await visit(player.page, `/matches/${first!.id}`);
@@ -110,12 +108,16 @@ test("22. record → confirm: an invalid score refused, the email, played for bo
   // The other pair: a Teendő on Kezdőlap, then confirm.
   const other = await as(browser, opponent!);
   await visit(other.page, "/home");
-  await content(other.page).getByRole("link", { name: /^Erősítsd meg az eredményt/ }).click();
-  await expect(other.page).toHaveURL(new RegExp(`/matches/${first!.id}$`));
-  await other.page.waitForLoadState("networkidle");
-  await expect(result(other.page)).toContainText("Az ellenfeletek ezt rögzítette (ti vagytok elöl): 1:4, 4:2, szuper tie-break 8:10.");
-  await other.page.getByRole("button", { name: "Megerősítem" }).click();
-  await expect(content(other.page).getByRole("status").filter({ hasText: "Megerősítetted, az eredmény végleges." })).toBeVisible();
+  // "Rád vár" has the result with the score from their side; the card's
+  // title opens the match, "Megerősítem" confirms it in place (#420).
+  const waits = content(other.page).getByRole("region", { name: /^Rád vár/ });
+  await expect(waits.getByRole("link", { name: "Erősítsd meg az eredményt" })).toHaveAttribute("href", `/matches/${first!.id}`);
+  await expect(waits).toContainText("1:4, 4:2, szuper tie-break 8:10");
+  await expect(waits.getByRole("link", { name: "Nem így volt" })).toHaveAttribute("href", `/matches/${first!.id}#eredmeny`);
+  await waits.getByRole("button", { name: "Megerősítem" }).click();
+  await expect(content(other.page).getByRole("link", { name: "Erősítsd meg az eredményt" })).toHaveCount(0);
+  await expect(content(other.page).getByRole("region", { name: "Meccseid az 1. körben" }).locator(`a[href="/matches/${first!.id}"]`)).toContainText("Vereség");
+  await visit(other.page, `/matches/${first!.id}`);
   await expect(status(other.page)).toContainText("Lejátszva: 1:4, 4:2, szuper tie-break 8:10 (kikaptatok)");
   const log = content(other.page).getByRole("region", { name: "Napló" });
   await expect(log).toContainText("Rögzítette az eredményt: 1:4, 4:2, szuper tie-break 8:10");
@@ -128,15 +130,16 @@ test("22. record → confirm: an invalid score refused, the email, played for bo
   // Played for anna's side too, on Kezdőlap.
   const partner = await as(browser, PAIRS.p1[1]);
   await visit(partner.page, "/home");
-  // The group's matches show the score from pair A's side (D140).
-  await expect(content(partner.page).getByRole("group", { name: "A csoport meccsei" }).getByLabel(/^Eredmény: /)).toHaveCount(1);
-  // The table is ranked now (#201, #220): their row has the match, the win and
-  // its 3 points. Columns: #, Pár, M, Gy, V, Szett, Játék, P (D133).
+  // Among the pair's matches it is a win, with the score from their own side (#420).
+  const won = content(partner.page).getByRole("region", { name: "Meccseid az 1. körben" }).locator(`a[href="/matches/${first!.id}"]`);
+  await expect(won).toContainText("Győzelem");
+  await expect(won).toContainText("4:1, 2:4, 10:8");
+  // The table is ranked now (#201, #220): their row has the win's sets and
+  // its 3 points. Columns: place, pair, sets, points (#420).
   await expect(content(partner.page)).not.toContainText("Még nincs végleges eredmény");
   const ours = content(partner.page).getByRole("table", { name: "Tabella" }).getByRole("row").filter({ hasText: "(ti)" });
-  await expect(ours.getByRole("cell").nth(2)).toHaveText("1");
-  await expect(ours.getByRole("cell").nth(3)).toHaveText("1");
-  await expect(ours.getByRole("cell").nth(7)).toHaveText("3");
+  await expect(ours.getByRole("cell").nth(2)).toHaveText("2:1");
+  await expect(ours.getByRole("cell").nth(3)).toHaveText("3");
   await partner.context.close();
   await player.context.close();
 });
@@ -189,35 +192,29 @@ test("23. dispute → the Szervező decides on Viták; a player can't open it", 
   // The week the app's way, "hét" (#221).
   await expect(content(org.page)).toContainText(`A ${second!.week}. heti meccsek egyikének eredményét vitatják. A döntés rád vár.`);
   await content(org.page).getByText("Vitatott eredmény · ").first().click();
-  await expect(org.page).toHaveURL(new RegExp(`/admin/leagues/minta/matches/${second!.id}/decide$`));
+  await expect(org.page).toHaveURL(new RegExp(`/admin/leagues/minta/matches/${second!.id}\\?decide=1$`));
 
-  // Viták lists it with both versions, then the Szervező decides.
+  // Döntések lists it, then the Szervező decides on the unified match page (#433, #434).
   await visit(org.page, "/admin/leagues/minta/disputes");
   const main = content(org.page);
-  await expect(main.getByRole("heading", { name: "Vitatott eredmények (1)" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Döntések", level: 1 })).toBeVisible();
   await expect(main).not.toContainText("@example.test");
-  // The match is named "X a Y ellen" on Viták, its decision page and Meccsek (#202, #220).
-  const named = versus(second!.id);
-  await expect(main.getByRole("region", { name: /^Vitatott eredmények/ })).toContainText(named);
-  await main.getByRole("link", { name: "Döntök" }).click();
-  await expect(org.page).toHaveURL(new RegExp(`/admin/leagues/minta/matches/${second!.id}/decide$`));
+  await main.getByRole("link", { name: /Döntök|Megnyitás/ }).first().click();
+  await expect(org.page).toHaveURL(new RegExp(`/admin/leagues/minta/matches/${second!.id}`));
   await org.page.waitForLoadState("networkidle");
-  await expect(content(org.page).getByRole("heading", { level: 1 })).toHaveText(named);
-  await expect(content(org.page)).toContainText("Megjegyzés: A szuper tie-breaket mi nyertük.");
   await expect(content(org.page).getByRole("region", { name: "Napló" })).toContainText("Vitatta az eredményt");
   await content(org.page).getByRole("radio", { name: /^Mindkét pár vereséget kap/ }).click();
-  await org.page.getByLabel("Indoklás").fill("Nem tudtak megegyezni, és egyik változat sem igazolható.");
-  await org.page.getByRole("button", { name: "Döntés mentése" }).click();
-  await expect(content(org.page).getByRole("status").filter({ hasText: "Elmentettük a döntést." })).toBeVisible();
+  await org.page.getByLabel(/Indoklás/).fill("Nem tudtak megegyezni, és egyik változat sem igazolható.");
+  await org.page.getByRole("button", { name: "Döntök" }).click();
   await expect(content(org.page).getByRole("region", { name: "Napló" })).toContainText(
     "Döntés: Mindkét pár vereséget kap (0:4, 0:4). Indoklás: Nem tudtak megegyezni",
   );
   await visit(org.page, "/admin/leagues/minta/disputes");
-  await expect(content(org.page).getByRole("heading", { name: "Vitatott eredmények (0)" })).toBeVisible();
-  // Meccsek (#158) shows the results: the decision, and the confirmed one.
+  await expect(content(org.page)).toContainText("Nincs nyitott döntés.");
+  // Meccsek (#158 -> Round page) shows the results: the decision, and the confirmed one.
   await visit(org.page, "/admin/leagues/minta/matches");
   await expect(content(org.page)).toContainText("Döntés: Mindkét pár vereséget kap (0:4, 0:4)");
-  await expect(content(org.page)).toContainText(named);
+  await expect(content(org.page).getByRole("listitem", { name: cardName(second!.id) })).toBeVisible();
   // From the 1st pair's side, whichever Anna's pair is.
   await expect(content(org.page)).toContainText(/Lejátszva: (4:1, 2:4, szuper tie-break 10:8|1:4, 4:2, szuper tie-break 8:10)/);
   await org.context.close();

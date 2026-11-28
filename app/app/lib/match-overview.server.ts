@@ -1,4 +1,4 @@
-import { activeSides, schedulingState, type Side } from "@padel-liga/rules";
+import { activeSides, schedulingState, type SetGames, type Side } from "@padel-liga/rules";
 import { and, asc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 
 import { db } from "~/db/client.server";
@@ -9,6 +9,7 @@ import { activityLine, overviewStatus, resultStatus, statusOf, stuckReason, type
 import { type Tone } from "./matches";
 import { clubNames, eventWho, eventsOf, groupCount, groupMembers, isSystemEvent, loadMatch, stateOf, storedEventText, toSchedulingEvent } from "./matches.server";
 import { formatPhone } from "./phone";
+import { isAnonymizedEmail } from "./account-deletion";
 import { resultOf, resultsOf, toResultEvent, toRuling, type MatchResults } from "./result-log.server";
 import { neutralDecisionText, resultEventText } from "./results";
 import { roundStatus, type RoundMatch, type RoundStatus } from "./round-status";
@@ -43,6 +44,8 @@ export type OverviewPhase = {
   phase: number;
   phaseStartsAt: Date;
   deadline: Date;
+  // The round's set format (D173, #396).
+  setGames: SetGames;
   groupCount: number;
   groups: number[];
   matches: OverviewMatch[];
@@ -74,22 +77,18 @@ const mergeMaps = <K, V>(maps: readonly Map<K, V>[]): Map<K, V> => new Map(maps.
  * which don't count (the round's numbers count them as "Nem számít" only).
  * Normally one phase; a league running two seasons at once gets one each.
  */
-export async function runningPhases(leagueId: number, now = new Date()): Promise<OverviewPhase[]> {
-  const groupRows = await db
-    .select({
-      id: groups.id,
-      number: groups.number,
-      seasonId: groups.seasonId,
-      phase: groups.phase,
-      season: seasons.name,
-      startsAt: seasonPhases.startsAt,
-      deadline: seasonPhases.deadline,
-    })
-    .from(groups)
-    .innerJoin(seasons, eq(seasons.id, groups.seasonId))
-    .innerJoin(seasonPhases, and(eq(seasonPhases.seasonId, groups.seasonId), eq(seasonPhases.number, groups.phase)))
-    .where(and(eq(seasons.leagueId, leagueId), isNotNull(groups.publishedAt), gte(seasonPhases.deadline, now)))
-    .orderBy(asc(seasonPhases.startsAt), asc(groups.seasonId), asc(groups.number));
+type GroupPhaseRow = {
+  id: number;
+  number: number;
+  seasonId: number;
+  phase: number;
+  season: string;
+  startsAt: Date;
+  deadline: Date;
+  setGames: SetGames;
+};
+
+async function buildOverviewPhases(groupRows: readonly GroupPhaseRow[], now: Date): Promise<OverviewPhase[]> {
   if (groupRows.length === 0) return [];
 
   // D1 binds at most 100 parameters per statement: a big phase has more
@@ -120,6 +119,7 @@ export async function runningPhases(leagueId: number, now = new Date()): Promise
         phase: g.phase,
         phaseStartsAt: g.startsAt,
         deadline: g.deadline,
+        setGames: g.setGames,
         groupCount: await groupCount(g.seasonId, g.phase),
         groups: [],
         matches: [],
@@ -151,9 +151,10 @@ export async function runningPhases(leagueId: number, now = new Date()): Promise
     );
     const active = { a: sides.includes("a"), b: sides.includes("b") };
     const result = results.get(m.id) ?? EMPTY_RESULT;
-    const status = resultStatus(result.state, names) ?? overviewStatus(state, names, state.status === "to_schedule" ? null : venues.get(state.clubId ?? -1));
+    const status = resultStatus(result.state, names, g.setGames) ?? overviewStatus(state, names, state.status === "to_schedule" ? null : venues.get(state.clubId ?? -1));
     const overview = statusOf(state, result.state);
-    const stuck = stuckReason({ state, events: log, result: result.state, phaseStartsAt: g.startsAt, week: m.week, now });
+    const running = g.deadline.getTime() >= now.getTime();
+    const stuck = running ? stuckReason({ state, events: log, result: result.state, phaseStartsAt: g.startsAt, week: m.week, now }) : null;
     phase.history.push({
       groupNumber: g.number,
       week: m.week,
@@ -184,6 +185,51 @@ export async function runningPhases(leagueId: number, now = new Date()): Promise
   }));
 }
 
+export async function runningPhases(leagueId: number, now = new Date()): Promise<OverviewPhase[]> {
+  const groupRows = await db
+    .select({
+      id: groups.id,
+      number: groups.number,
+      seasonId: groups.seasonId,
+      phase: groups.phase,
+      season: seasons.name,
+      startsAt: seasonPhases.startsAt,
+      deadline: seasonPhases.deadline,
+      setGames: seasonPhases.setGames,
+    })
+    .from(groups)
+    .innerJoin(seasons, eq(seasons.id, groups.seasonId))
+    .innerJoin(seasonPhases, and(eq(seasonPhases.seasonId, groups.seasonId), eq(seasonPhases.number, groups.phase)))
+    .where(and(eq(seasons.leagueId, leagueId), isNotNull(groups.publishedAt), gte(seasonPhases.deadline, now)))
+    .orderBy(asc(seasonPhases.startsAt), asc(groups.seasonId), asc(groups.number));
+  return buildOverviewPhases(groupRows, now);
+}
+
+/**
+ * Published matches and round status for one specific phase (running or
+ * finished) of a league (#377). Null when the phase has no published groups.
+ */
+export async function phaseOverview(leagueId: number, seasonId: number, phaseNumber: number, now = new Date()): Promise<OverviewPhase | null> {
+  const groupRows = await db
+    .select({
+      id: groups.id,
+      number: groups.number,
+      seasonId: groups.seasonId,
+      phase: groups.phase,
+      season: seasons.name,
+      startsAt: seasonPhases.startsAt,
+      deadline: seasonPhases.deadline,
+      setGames: seasonPhases.setGames,
+    })
+    .from(groups)
+    .innerJoin(seasons, eq(seasons.id, groups.seasonId))
+    .innerJoin(seasonPhases, and(eq(seasonPhases.seasonId, groups.seasonId), eq(seasonPhases.number, groups.phase)))
+    .where(and(eq(seasons.leagueId, leagueId), eq(groups.seasonId, seasonId), eq(groups.phase, phaseNumber), isNotNull(groups.publishedAt)))
+    .orderBy(asc(groups.number));
+  const [phase] = await buildOverviewPhases(groupRows, now);
+  return phase ?? null;
+}
+
 // --- One match ----------------------------------------------------------------
 
 // A withdrawn pair's match (#34): out of the table, nothing left to do.
@@ -203,9 +249,10 @@ export type OrganizerMatch = {
   tone: Tone;
   stuck: StuckReason | null;
   activity: string;
-  // Both pairs with their players; phones only while the phase runs.
+  // Both pairs with their players; phones and email addresses only while the
+  // phase runs (Peter, 2026-11-28: the organizer writes to a stuck match).
   // id: for the Admin's link to the player's profile (#301).
-  pairs: { side: Side; name: string; active: boolean; players: { id: string; name: string; phone: string | null }[] }[];
+  pairs: { side: Side; name: string; active: boolean; players: { id: string; name: string; phone: string | null; email: string | null }[] }[];
   log: { id: number; at: Date; who: string; whoId: string | null; pair: string; text: string }[];
 };
 
@@ -237,7 +284,7 @@ export async function organizerMatch(leagueId: number, matchId: number, now = ne
   const results = await resultOf(ctx.match);
   const status = ctx.voided
     ? VOIDED_STATUS
-    : (resultStatus(results.state, names) ?? overviewStatus(state, names, state.status === "to_schedule" ? null : venues.get(state.clubId ?? -1)));
+    : (resultStatus(results.state, names, ctx.setGames) ?? overviewStatus(state, names, state.status === "to_schedule" ? null : venues.get(state.clubId ?? -1)));
   const pairOf = (pairId: number) => (pairId === ctx.match.pairA ? names.a : names.b);
   return {
     id: ctx.match.id,
@@ -259,7 +306,12 @@ export async function organizerMatch(leagueId: number, matchId: number, now = ne
       side,
       name: names[side],
       active: active[side],
-      players: ctx.pairs[side].players.map((p) => ({ id: p.id, name: p.name, phone: running ? formatPhone(p.phone) || null : null })),
+      players: ctx.pairs[side].players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        phone: running ? formatPhone(p.phone) || null : null,
+        email: running && !isAnonymizedEmail(p.email) ? p.email : null,
+      })),
     })),
     // Scheduling and result steps in order, then the rulings by time; a
     // ruling's id is negative so it can't clash with a step's.
@@ -287,7 +339,7 @@ export async function organizerMatch(leagueId: number, matchId: number, now = ne
         who: d.kind === "organizer" ? d.userName || "Szervező" : "Padelpárbaj",
         whoId: d.kind === "organizer" ? d.userId : null,
         pair: d.kind === "organizer" ? "szervező" : "automatikus",
-        text: neutralDecisionText(d, names),
+        text: neutralDecisionText(d, names, ctx.setGames),
       })),
     ].sort((x, y) => x.at.getTime() - y.at.getTime() || Number(x.id < 0) - Number(y.id < 0) || Math.abs(x.id) - Math.abs(y.id)),
   };

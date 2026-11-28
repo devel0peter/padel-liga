@@ -13,13 +13,13 @@ import { entryChip, missingChips } from "./player-status";
 import { playerStatuses } from "./player-status.server";
 
 // Játékosok's rows in D1 (#301, D155): the league's registered players (D128),
-// each once, by name. Names, levels and phone numbers on the page (D126); the
-// addresses are read only for the broadcast page ("Levél nekik").
+// each once, by name. Names, levels, phone numbers (D126) and email addresses
+// (D187) on the page, for the league's Szervező and the Admin only.
 
 export async function leaguePlayerRows(league: { id: number }, now = new Date()): Promise<LeaguePlayerRow[]> {
   const [members, active, seeking, statuses] = await Promise.all([
     db
-      .select({ id: users.id, name: users.name, level: users.level, phone: users.phone })
+      .select({ id: users.id, name: users.name, level: users.level, phone: users.phone, email: users.email })
       .from(users)
       .where(and(isNotNull(users.consentAt), isNull(users.deletedAt), memberOf(league.id, users.id)))
       .orderBy(asc(users.name), asc(users.id)),
@@ -49,6 +49,7 @@ export async function leaguePlayerRows(league: { id: number }, now = new Date())
           name: m.name,
           level: m.level,
           phone: formatPhone(m.phone),
+          email: m.email,
           seeking: !pair && seekers.has(m.id),
           seekingSince: pair ? null : (seekers.get(m.id) ?? null),
           pair: pair ? { ...pair, partner: names.get(pair.partnerId) ?? brief?.partner ?? "" } : null,

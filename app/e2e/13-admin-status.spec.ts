@@ -46,7 +46,8 @@ test("Párok and Játékosok: entries, a seeker back after a dissolve, phones bu
   await expect(seekers).toContainText(akos.name);
   await expect(seekers).not.toContainText(boglarka.name);
   await expect(seekers.getByRole("row").filter({ hasText: akos.name }).locator('a[href="tel:+36301234567"]')).toBeVisible();
-  await expect(content(page)).not.toContainText("@example.test");
+  // The organizer writes to players (D187): their addresses are on the page.
+  await expect(content(page).locator('a[href^="mailto:"]').first()).toBeVisible();
   await context.close();
 });
 

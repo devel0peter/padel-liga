@@ -289,7 +289,8 @@ function SeasonForm({
       <fieldset className="grid gap-2">
         <legend className="text-sm font-medium">Szünetek</legend>
         <p className="text-xs text-muted-foreground">
-          Szünet alatt nem fut kör: ha egy kör beleérne, a szünet utáni hétfőn kezdődik.
+          Az induló naptárban szünet alatt nem fut kör: ha egy kör beleérne, a szünet utáni hétfőn kezdődik. Ha később
+          meghosszabbítasz egy kört, a későbbi körök ugyanennyivel tolódnak, a szünetet nem ugorják át.
         </p>
         {breaks.map((b, i) => (
           <div key={b.key} className="flex flex-wrap items-center gap-2">
@@ -496,7 +497,11 @@ export default function LeagueSeasons({ loaderData, actionData, params }: Route.
                 const end = seasonEnd(s);
                 return (
                   <TableRow key={s.id}>
-                    <TableCell className="font-medium">{s.name}</TableCell>
+                    <TableCell className="font-medium">
+                      <Link to={`${base}/${s.id}`} className="underline">
+                        {s.name}
+                      </Link>
+                    </TableCell>
                     <TableCell>
                       {s.registrationClosesAt
                         ? `${formatShortDate(s.registrationOpensAt)} – ${formatShortDate(s.registrationClosesAt)}`
@@ -511,12 +516,12 @@ export default function LeagueSeasons({ loaderData, actionData, params }: Route.
                     </TableCell>
                     <TableCell>{end && formatDate(end)}</TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <Link to={`${base}/${s.id}/entries`} className="underline">
+                      <Link to={`${base}/${s.id}?tab=entries`} className="underline">
                         {s.entries} nevezett
                       </Link>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <Link to={`${base}/${s.id}/groups`} className="underline">
+                      <Link to={`${base}/${s.id}/rounds/1?tab=groups`} className="underline">
                         {s.canEdit ? "Csoportok" : "Közzétéve"}
                       </Link>
                     </TableCell>

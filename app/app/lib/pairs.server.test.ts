@@ -302,8 +302,8 @@ describe("pairs.server on real SQLite (#97)", () => {
       {
         id: 8,
         players: [
-          { id: "c", name: "Cecil", level: "kozephalado", phone: "+36 30 123 4567" },
-          { id: "d", name: "Dóra", level: "versenyzo", phone: "" },
+          { id: "c", name: "Cecil", level: "kozephalado", phone: "+36 30 123 4567", email: expect.stringContaining("@") },
+          { id: "d", name: "Dóra", level: "versenyzo", phone: "", email: expect.stringContaining("@") },
         ],
         elo: 1400,
         source: "manual",
@@ -311,6 +311,7 @@ describe("pairs.server on real SQLite (#97)", () => {
         locked: false,
         lockedIn: [],
         entry: { seasonId: 1, season: "Tél", status: "pending", joinsPhase: null },
+        optOut: null,
         // #154: an entered pair can be taken out.
         entryAction: { kind: "remove", seasonId: 1, season: "Tél" },
         season: "Tél",
@@ -318,8 +319,8 @@ describe("pairs.server on real SQLite (#97)", () => {
       {
         id: 7,
         players: [
-          { id: "a", name: "Anna", level: "halado", phone: "" },
-          { id: "b", name: "Béla", level: "kezdo", phone: "" },
+          { id: "a", name: "Anna", level: "halado", phone: "", email: expect.stringContaining("@") },
+          { id: "b", name: "Béla", level: "kezdo", phone: "", email: expect.stringContaining("@") },
         ],
         elo: 1200,
         source: "signup",
@@ -327,12 +328,13 @@ describe("pairs.server on real SQLite (#97)", () => {
         locked: false,
         lockedIn: [],
         entry: null,
+        optOut: null,
         entryAction: null,
         season: "Tél",
       },
     ]);
     // Never an email address on the page's data; the phone only formatted, to call (D126).
-    expect(JSON.stringify(rows)).not.toContain("@");
+    // The organizer writes to the players (D187): their addresses are on the rows.
     expect(JSON.stringify(rows)).not.toContain("+36301234567");
   });
 });

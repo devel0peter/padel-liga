@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
 import { saveProfile, saveSex } from "~/lib/auth/accounts.server";
+import { notifyJoinedLeagues } from "~/lib/league-members.server";
 import { formatPhone } from "~/lib/phone";
 import { parseSex, safeReturnTo, SEX_REQUIRED, validateProfile, type ProfileErrors } from "~/lib/auth/rules";
 import { requireAccount } from "~/lib/auth/session.server";
@@ -30,8 +31,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (user.consentAt) return { onlySex: true as const, returnTo };
   return {
     onlySex: false as const,
-    // A Google login brings its own name; a code login has none yet.
-    name: user.name,
+    // A Google login brings its own name parts; a code login has none yet.
+    surname: user.surname ?? "",
+    firstName: user.firstName ?? "",
     level: user.level,
     email: user.email,
     phone: formatPhone(user.phone),
@@ -52,7 +54,8 @@ export async function action({ request }: Route.ActionArgs) {
   }
   const result = validateProfile(
     {
-      name: form.get("name"),
+      surname: form.get("surname"),
+      firstName: form.get("first_name"),
       level: form.get("level"),
       phone: form.get("phone"),
       consent: form.get("consent"),
@@ -62,6 +65,7 @@ export async function action({ request }: Route.ActionArgs) {
   );
   if (!result.ok) return { errors: result.errors };
   await saveProfile(user.id, result.value);
+  await notifyJoinedLeagues(user.id);
   return redirect(back);
 }
 
@@ -75,7 +79,7 @@ export default function Welcome({ loaderData, actionData }: Route.ComponentProps
           <input type="hidden" name="returnTo" value={loaderData.returnTo} />
           <SexField error={errors.sex} />
           <div>
-            <Button type="submit" disabled={busy} className="h-11 px-6 text-base">
+            <Button type="submit" size="xl" disabled={busy} className="w-full sm:w-auto">
               Mentés
             </Button>
           </div>
@@ -89,7 +93,7 @@ export default function Welcome({ loaderData, actionData }: Route.ComponentProps
     >
       <Form method="post" className="grid gap-5">
         <input type="hidden" name="returnTo" value={loaderData.returnTo} />
-        <ProfileFields errors={errors} values={{ name: loaderData.name, level: loaderData.level, phone: loaderData.phone, sex: null }} />
+        <ProfileFields errors={errors} values={{ surname: loaderData.surname, firstName: loaderData.firstName, level: loaderData.level, phone: loaderData.phone, sex: null }} />
         <div className="grid gap-1.5">
           <div className="flex items-start gap-3">
             <Checkbox id="consent" name="consent" className="mt-0.5 size-5" {...invalid("consent", errors.consent)} />
@@ -104,7 +108,7 @@ export default function Welcome({ loaderData, actionData }: Route.ComponentProps
           <FieldError id="consent-error" message={errors.consent} />
         </div>
         <div>
-          <Button type="submit" disabled={busy} className="h-11 px-6 text-base">
+          <Button type="submit" size="xl" disabled={busy} className="w-full sm:w-auto">
             Kész
           </Button>
         </div>

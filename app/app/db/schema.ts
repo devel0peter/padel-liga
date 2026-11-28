@@ -1,4 +1,4 @@
-import type { MatchOutcome, MatchScore } from "@padel-liga/rules";
+import type { MatchOutcome, MatchScore, SetGames } from "@padel-liga/rules";
 import { sql } from "drizzle-orm";
 import { type AnySQLiteColumn, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
@@ -78,9 +78,15 @@ export const emailMessages = sqliteTable(
         "strike_warning",
         "season_start",
         "round_extended",
+        "partner_change",
+        "new_signups_daily",
       ],
     }).notNull(),
     broadcastId: integer("broadcast_id").references(() => broadcasts.id, { onDelete: "cascade" }),
+    // League that owns this email (#384, #388): resolves per-league sender
+    // name and reply-to, and filters Kimenő levelek for a Szervező. Null for
+    // platform emails such as login codes.
+    leagueId: integer("league_id").references(() => leagues.id, { onDelete: "set null" }),
     toEmail: text("to_email").notNull(),
     subject: text("subject").notNull(),
     html: text("html"),
@@ -112,22 +118,30 @@ export const emailMessages = sqliteTable(
     index("email_messages_to_idx").on(t.toEmail),
     // A Resend event names the email by its id (#242).
     index("email_messages_provider_idx").on(t.providerId),
+    index("email_messages_league_idx").on(t.leagueId, t.kind, t.status),
   ],
 );
 
-// Admin-written emails to a filtered audience (app/routes/admin.broadcasts.*).
-export const broadcasts = sqliteTable("broadcasts", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  subject: text("subject").notNull(),
-  body: text("body").notNull(),
-  // Human-readable audience, e.g. "Győr · Kezdő".
-  audience: text("audience").notNull(),
-  recipients: integer("recipients").notNull(),
-  createdBy: text("created_by").notNull(),
-  createdAt: integer("created_at", { mode: "timestamp" })
-    .notNull()
-    .default(sql`(unixepoch())`),
-});
+// Admin- and organizer-written emails to a filtered audience (app/routes/admin.broadcasts.*).
+export const broadcasts = sqliteTable(
+  "broadcasts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    // Set for league-scoped broadcasts (#387, #388) to enforce the daily cap
+    // and filter the organizer's outbox. Null for Admin platform broadcasts.
+    leagueId: integer("league_id").references(() => leagues.id, { onDelete: "set null" }),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    // Human-readable audience, e.g. "Győr · Kezdő".
+    audience: text("audience").notNull(),
+    recipients: integer("recipients").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (t) => [index("broadcasts_league_idx").on(t.leagueId, t.createdAt)],
+);
 
 // Addresses that unsubscribed from broadcasts. Kept after a signup is deleted,
 // so a re-imported or re-entered address is still not mailed.
@@ -164,6 +178,13 @@ export const users = sqliteTable("users", {
   // Lowercased; the same email is the same account whichever way they log in.
   email: text("email").notNull().unique(),
   name: text("name").notNull().default(""),
+  // The name in two parts (#419, D182): "Vezetéknév" and "Keresztnév" on
+  // every name form, and `name` = "<surname> <first_name>" for every reader of
+  // the full name. Pages show a pair by its surnames ("Kovács / Nagy").
+  // Migration 0072 filled them from `name` (before / after the first space;
+  // a one-word name has no first_name); null until a name form saves them.
+  surname: text("surname"),
+  firstName: text("first_name"),
   // Profile picture URL from Google (refreshed at each Google login); none for
   // email-code accounts, which show initials.
   imageUrl: text("image_url"),
@@ -189,6 +210,10 @@ export const users = sqliteTable("users", {
   // answer the one-time prompt. Personal data: never public or shown to other
   // players; for emails to a group of players (e.g. a women-only event).
   sex: text("sex", { enum: ["male", "female"] }),
+  // "Csak szervezőként használom" (Peter, 2026-11-28): an organizer who
+  // doesn't play hides the player pages from the menus, and Kezdőlap opens
+  // their organizer overview. Only counts while the account organizes.
+  organizerOnly: integer("organizer_only", { mode: "boolean" }).notNull().default(false),
   // Set on the first-login page; until then the account can't use the app.
   consentAt: integer("consent_at", { mode: "timestamp" }),
   // The latest login (a new session: Google or a login code), for the
@@ -289,6 +314,15 @@ export const leagues = sqliteTable("leagues", {
   // (D124, #335): three groups of four by default. Editable while that
   // season waits; later seasons keep their own calendar.
   minEntries: integer("min_entries").notNull().default(12),
+  // League contact person (#384): sender display name, reply-to address, and
+  // optional phone shown to this league's players.
+  contactName: text("contact_name"),
+  contactEmail: text("contact_email"),
+  contactPhone: text("contact_phone"),
+  // Free-text local rules supplement shown under the common rules (#390).
+  localRules: text("local_rules"),
+  // Launch checklist tick (#391): organizer confirmed the register link was shared.
+  registerLinkSharedAt: integer("register_link_shared_at", { mode: "timestamp" }),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
@@ -340,6 +374,10 @@ export const seasonPhases = sqliteTable(
     number: integer("number").notNull(), // 1–4
     startsAt: integer("starts_at", { mode: "timestamp" }).notNull(), // Monday 00:00 Budapest
     deadline: integer("deadline", { mode: "timestamp" }).notNull(), // Sunday 23:59 Budapest
+    // Games that win a set in this round (D173, #396): 6 for every round,
+    // 4 only for the rounds already published when sets to 6 came in (Győr's
+    // round 1), so their results keep the format they were played in.
+    setGames: integer("set_games").$type<SetGames>().notNull().default(6),
   },
   (t) => [primaryKey({ columns: [t.seasonId, t.number] })],
 );
@@ -358,6 +396,9 @@ export const leagueAdmins = sqliteTable(
     grantedAt: integer("granted_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),
+    // Launch checklist tick (#391): Admin recorded the data protection
+    // agreement for this organizer.
+    privacyAgreementAt: integer("privacy_agreement_at", { mode: "timestamp" }),
   },
   (t) => [primaryKey({ columns: [t.leagueId, t.userId] }), index("league_admins_user_idx").on(t.userId)],
 );
@@ -455,19 +496,23 @@ export const notifications = sqliteTable(
         "match_result_disputed",
         "result_disputed",
         "pair_withdrawn",
+        "pair_opt_out",
         "season_start",
         "round_extended",
         "strike",
-        "substitute_requested",
-        "substitute_approved",
-        "substitute_rejected",
-        "substitute_revoked",
+        "absence_marked",
+        "partner_change",
+        "partner_change_waiting",
         "no_show_reported",
         "no_show_confirmed",
         "no_show_rejected",
+        "round_draft_ready",
         "test",
       ],
     }).notNull(),
+    // League this notification belongs to (#382): used for per-league hourly
+    // push throttling on new_signup notices. Nullable for non-league notices.
+    leagueId: integer("league_id").references(() => leagues.id, { onDelete: "set null" }),
     title: text("title").notNull(),
     body: text("body").notNull(),
     // A path on this site, opened through /notifications/<id>.
@@ -480,11 +525,39 @@ export const notifications = sqliteTable(
     // since D158, #126): the cron pushes as many as fit its run and the next
     // run goes on. Null: pushed, or nothing to push (push or its topic off).
     pushDueAt: integer("push_due_at", { mode: "timestamp" }),
+    // Set when a new_signup notification was allowed to push (not suppressed by
+    // the hourly throttle, #382), so later events know when the last push went
+    // out and how many events were suppressed since.
+    pushedAt: integer("pushed_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),
   },
-  (t) => [index("notifications_user_idx").on(t.userId, t.id), index("notifications_push_due_idx").on(t.pushDueAt)],
+  (t) => [
+    index("notifications_user_idx").on(t.userId, t.id),
+    index("notifications_push_due_idx").on(t.pushDueAt),
+    index("notifications_league_kind_idx").on(t.userId, t.leagueId, t.kind, t.id),
+  ],
+);
+
+// Sign-up events per league (#382, #383): counts only, no personal data.
+// Used by the 07:00 morning summary email (#383) so counts stay exact even if
+// an organizer switched off in-app new_signup notifications.
+export const leagueSignupEvents = sqliteTable(
+  "league_signup_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    leagueId: integer("league_id")
+      .notNull()
+      .references(() => leagues.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["player_joined", "partner_search", "pair_formed", "pair_entered"] }).notNull(),
+    // For pair_entered: which round the pair starts in (null: next season or waiting start).
+    joinsPhase: integer("joins_phase"),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (t) => [index("league_signup_events_league_at_idx").on(t.leagueId, t.createdAt)],
 );
 
 // One row per browser that allowed push (Push API subscription). Removed when
@@ -569,9 +642,10 @@ export const pairs = sqliteTable(
     // "signup": formed from the interest signup (#89), or by an invite before
     // #97; "manual": made by a Szervező on the Párok page (#97); "link": a
     // player accepted the other's pair link (2026-10-31); "search": made from
-    // Regisztráltak on Párkeresők (D113, #297; "manual" before). A text
+    // Regisztráltak on Párkeresők (D113, #297; "manual" before); "change": a
+    // player's permanent partner change (#402, D178). A text
     // column without a CHECK: a new value needs no migration.
-    source: text("source", { enum: ["signup", "manual", "link", "search"] }).notNull().default("signup"),
+    source: text("source", { enum: ["signup", "manual", "link", "search", "change"] }).notNull().default("signup"),
     dissolvedAt: integer("dissolved_at", { mode: "timestamp" }),
     dissolvedBy: text("dissolved_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: integer("created_at", { mode: "timestamp" })
@@ -667,7 +741,9 @@ export const leagueMembers = sqliteTable(
 // whether the organizer should find them a partner; Párkeresők lists them.
 // No row: off (D128, #333; before, on for a waiting solo signup, whose
 // default the release stored as a row). A row stays when they get a pair; it
-// only counts while they have none.
+// only counts while they have none. `listed` (D177, #398): the player switched
+// it on under the wording that the league's other seekers see them too, so
+// Párkereső lists them; a switch from before keeps its organizer-only meaning.
 export const partnerSearches = sqliteTable(
   "partner_searches",
   {
@@ -678,6 +754,7 @@ export const partnerSearches = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     seeking: integer("seeking", { mode: "boolean" }).notNull(),
+    listed: integer("listed", { mode: "boolean" }).notNull().default(false),
     updatedAt: integer("updated_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),
@@ -711,6 +788,13 @@ export const seasonEntries = sqliteTable(
     // starts, else the next phase; null when approved during the last phase
     // (it moves into the next season).
     joinsPhase: integer("joins_phase"),
+    // "Nem folytatom" on Ligáim (#395): the running phase a player of the pair
+    // opted out in, so the pair leaves the season after it; null: default in.
+    // Set and cleared ("Mégis folytatom") until that phase's deadline.
+    optOutPhase: integer("opt_out_phase"),
+    // Who opted out: only they can take it back.
+    optedOutBy: text("opted_out_by").references(() => users.id, { onDelete: "set null" }),
+    optedOutAt: integer("opted_out_at", { mode: "timestamp" }),
     updatedAt: integer("updated_at", { mode: "timestamp" }),
     // When the pair applied.
     createdAt: integer("created_at", { mode: "timestamp" })
@@ -720,6 +804,77 @@ export const seasonEntries = sqliteTable(
   (t) => [
     uniqueIndex("season_entries_season_pair_idx").on(t.seasonId, t.pairId),
     index("season_entries_pair_idx").on(t.pairId),
+  ],
+);
+
+// A permanent partner change ("Állandó partnercsere", #402, spec 4, D178):
+// a player of the pair (`started_by`, who stays) names a registered player
+// of the league without a pair (`partner_id`) instead of the other player
+// (`leaving_id`); final when the new partner accepts and the organizer
+// approves it (#416, D180). Until the new pair
+// starts the new partner plays the old pair's matches instead of the
+// leaving player (match_absences.partner_change_id); the new pair starts at
+// the round switch into `starts_phase` in the old pair's spot (#403, D179),
+// or at once when the old pair hasn't played yet (`new_pair_id` then).
+// One open, accepted or final change per pair. An open one lapses after 7 days, stored
+// lazily (partner-changes.ts currentStatus). Personal data: who changed
+// with whom; names only on the pages, never an email or phone.
+export const partnerChanges = sqliteTable(
+  "partner_changes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    leagueId: integer("league_id")
+      .notNull()
+      .references(() => leagues.id, { onDelete: "cascade" }),
+    seasonId: integer("season_id")
+      .notNull()
+      .references(() => seasons.id, { onDelete: "cascade" }),
+    // The old pair.
+    pairId: integer("pair_id")
+      .notNull()
+      .references(() => pairs.id, { onDelete: "cascade" }),
+    // History like the pair itself: account deletion anonymizes such an
+    // account, never removes it.
+    startedBy: text("started_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    leavingId: text("leaving_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    partnerId: text("partner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    // "accepted": the new partner said yes, the organizer decides (#416):
+    // approved it is "final", else "rejected".
+    status: text("status", { enum: ["open", "withdrawn", "declined", "lapsed", "accepted", "rejected", "final", "undone", "started"] })
+      .notNull()
+      .default("open"),
+    // The round whose switch the new pair starts at; null: at the season
+    // switch (#49), or it started at once.
+    startsPhase: integer("starts_phase"),
+    newPairId: integer("new_pair_id").references(() => pairs.id, { onDelete: "set null" }),
+    // When the new partner answered (accepted or declined).
+    answeredAt: integer("answered_at", { mode: "timestamp" }),
+    // Who withdrew, undid or started it, and when: the organizer for an undo.
+    endedBy: text("ended_by").references(() => users.id, { onDelete: "set null" }),
+    // The organizer's approval or rejection of an accepted change (#416), with
+    // the optional reason of a rejection (the three players see it).
+    decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: integer("decided_at", { mode: "timestamp" }),
+    reason: text("reason"),
+    endedAt: integer("ended_at", { mode: "timestamp" }),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("partner_changes_live_pair_idx")
+      .on(t.pairId)
+      .where(sql`${t.status} in ('open', 'accepted', 'final')`),
+    // A new partner joins one pair at a time, also while the organizer decides.
+    uniqueIndex("partner_changes_final_partner_idx")
+      .on(t.leagueId, t.partnerId)
+      .where(sql`${t.status} in ('accepted', 'final')`),
+    index("partner_changes_season_idx").on(t.seasonId, t.status),
+    index("partner_changes_partner_idx").on(t.partnerId),
   ],
 );
 
@@ -1083,6 +1238,39 @@ export const matchSubstitutes = sqliteTable(
     index("match_substitutes_match_idx").on(t.matchId),
     index("match_substitutes_status_idx").on(t.status),
   ],
+);
+
+// Temporary substitutes (#400, spec 4, D175; replaces match_substitutes'
+// named and approved substitute of D109): a pair marks which of its players
+// didn't play a match, and anyone played instead; no name, no approval. A
+// row is a mark: made before the match on the match page (taken back by
+// deleting it, until the start), or with the result on the result form
+// (`after_match`). The absent player's Elo doesn't change for that match
+// (elo.server.ts). One mark per player per match; both of a pair may be.
+export const matchAbsences = sqliteTable(
+  "match_absences",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    matchId: integer("match_id")
+      .notNull()
+      .references(() => matches.id, { onDelete: "cascade" }),
+    // The absent player's pair, one of the match's two.
+    pairId: integer("pair_id")
+      .notNull()
+      .references(() => pairs.id, { onDelete: "cascade" }),
+    // A player of that pair; history like the pair itself (account deletion
+    // anonymizes such an account, never removes it).
+    absentId: text("absent_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    markedBy: text("marked_by").references(() => users.id, { onDelete: "set null" }),
+    markedAt: integer("marked_at", { mode: "timestamp" }).notNull(),
+    afterMatch: integer("after_match", { mode: "boolean" }).notNull().default(false),
+    // A mark a permanent partner change made (#402, D178): its new partner
+    // plays instead (the match page names them), and an undo takes it back.
+    partnerChangeId: integer("partner_change_id").references(() => partnerChanges.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("match_absences_player_idx").on(t.matchId, t.absentId)],
 );
 
 // No-show reports (#33, spec 8, D108): a player of the pair that showed up

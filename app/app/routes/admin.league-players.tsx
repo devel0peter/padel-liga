@@ -1,4 +1,5 @@
 import { Mail } from "lucide-react";
+import { mailtoHref } from "~/lib/group-message";
 import { useEffect, useState } from "react";
 import { data, Form, Link, useFetcher, useSearchParams } from "react-router";
 
@@ -7,7 +8,7 @@ import { Page, PageHeader, SectionLabel, Segmented } from "~/components/blocks";
 import { CARD_CELL, CARD_ROW, CardLabel } from "~/components/card-table";
 import { ChangeDialog, CreateDialog, DissolveButton, EntryCell } from "~/components/pair-actions";
 import { PersonLink } from "~/components/person-link";
-import { PhoneLink } from "~/components/phone-link";
+import { EmailLink, PhoneLink } from "~/components/phone-link";
 import { StatusChips } from "~/components/status-chips";
 import {
   AlertDialog,
@@ -83,7 +84,16 @@ import { leagueWaitingList, type WaitingPair, type WaitingSingle } from "~/lib/w
 // - Játékosok (default when no ?tab): every registered player of the league
 // - Párok: active & dissolved pairs (partner changes live on Döntések #434)
 // - Fekete pontok: season strikes with organizer cancel
-// Names, levels and phones (tap to call); never email addresses.
+// Names, levels, phones (tap to call) and email addresses (tap to write;
+// D187, Peter 2026-11-28), for the league's Szervező and the Admin only.
+
+// Both players of a pair in one email, in the organizer's own mail app.
+const pairMail = (p: { players: { email: string | null }[] }) =>
+  mailtoHref(
+    p.players.flatMap((x) => (x.email ? [x.email] : [])),
+    "Padelpárbaj",
+    "",
+  );
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: `Játékosok – ${SITE_NAME}` }, { name: "robots", content: "noindex" }];
@@ -422,11 +432,12 @@ function PlayerFilters({
             <Link to={`/admin/leagues/${slug}/players`}>Szűrők törlése</Link>
           </Button>
         )}
-        {filtered && (
+        {/* Always there (Peter, 2026-11-28): to everyone shown, filtered or not. */}
+        {(
           <Button variant="outline" asChild={shownIds.length > 0} disabled={shownIds.length === 0}>
             {shownIds.length > 0 ? (
               <Link to={mailHref}>
-                <Mail /> Levél nekik
+                <Mail /> Levél nekik ({shownIds.length})
               </Link>
             ) : (
               <span>
@@ -464,8 +475,9 @@ function PlayerRow({ row, selected, onToggle }: { row: PlayerRowData; selected: 
           </Badge>
         )}
         {row.seekingSince && <div className="text-xs text-muted-foreground">Párt keres: {formatDateTime(new Date(row.seekingSince))} óta</div>}
-        <div>
+        <div className="flex flex-wrap gap-x-4">
           <PhoneLink phone={row.phone} />
+          <EmailLink email={row.email} />
         </div>
         <StatusChips chips={row.missing} />
       </TableCell>
@@ -518,11 +530,12 @@ function PairFilters({
             <Link to={`/admin/leagues/${slug}/players?tab=pairs`}>Szűrők törlése</Link>
           </Button>
         )}
-        {filtered && (
+        {/* Always there (Peter, 2026-11-28): to everyone shown, filtered or not. */}
+        {(
           <Button variant="outline" asChild={shownUserIds.length > 0} disabled={shownUserIds.length === 0}>
             {shownUserIds.length > 0 ? (
               <Link to={mailHref}>
-                <Mail /> Levél nekik
+                <Mail /> Levél nekik ({shownUserIds.length})
               </Link>
             ) : (
               <span>
@@ -568,8 +581,9 @@ function PairRow({
                 {strikes[pl.id]} fekete pont
               </Badge>
             )}
-            <div>
+            <div className="flex flex-wrap gap-x-4">
               <PhoneLink phone={pl.phone} />
+              <EmailLink email={pl.email} />
             </div>
             {p.status === "active" && <StatusChips chips={missingChips({ registered: true, level: pl.level, phone: !!pl.phone, pairs: [] })} />}
           </div>
@@ -594,6 +608,11 @@ function PairRow({
       <TableCell className={cn("text-right max-sm:text-left", CARD_CELL)}>
         {p.status === "active" && (
           <div className="grid justify-items-end gap-1 max-sm:justify-items-start">
+            {pairMail(p) && (
+              <a href={pairMail(p)!} className="inline-flex items-center gap-1 text-sm font-semibold underline">
+                <Mail className="size-3.5" aria-hidden /> Levél a párnak
+              </a>
+            )}
             <div className="flex gap-1">
               <ChangeDialog pair={p} candidates={candidates} />
               <DissolveButton pair={p} />

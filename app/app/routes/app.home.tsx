@@ -12,7 +12,7 @@ import { SeasonEntry } from "~/components/season-entry";
 import { TipCard } from "~/components/tip-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { getActor } from "~/lib/auth/admin.server";
-import { appNav, navLeagues } from "~/lib/auth/permissions";
+import { adminHome, appNav, navLeagues } from "~/lib/auth/permissions";
 import { requireUser } from "~/lib/auth/session.server";
 import { formatDeadline, formatShortDate, formatWeekdayDate } from "~/lib/format";
 import { LEAGUE_PARAM, parseLeagueParam } from "~/lib/league-members";
@@ -56,6 +56,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   const offer = url.searchParams.has(LEAGUE_PARAM) ? await leagueOffer(user.id, parseLeagueParam(url.searchParams.get(LEAGUE_PARAM))) : null;
   if (url.searchParams.has(LEAGUE_PARAM) && !offer) throw redirect("/home");
   const actor = (await getActor(request))!;
+  // An organizer who doesn't play (Profil's "Csak szervezőként használom"): their overview instead.
+  const organizerHome = user.organizerOnly ? adminHome(actor) : null;
+  if (organizerHome) throw redirect(organizerHome);
   const leagues = await listLeagues();
   const nav = appNav(actor, navLeagues(actor, actor.platformRole === "superadmin" ? leagues : []));
   // Only the player's own leagues (D128, #331): their seasons, pair links and

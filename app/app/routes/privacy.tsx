@@ -205,10 +205,11 @@ export default function Privacy() {
               <li>
                 <strong>A telefonszámodat és az e-mail-címedet</strong> rajta kívül
                 azok látják, akikkel az aktuális körben meccsed van, hogy egyeztetni
-                tudjatok: a csoportok kihirdetése után a Kezdőlapjukon és a meccs
-                oldalán, amíg a meccs eredménye nem végleges, legfeljebb a kör
-                határidejéig; utána már nem. A telefonszámodat látja még a ligád szervezője és az
-                oldal adminja is, hogy fel tudjanak hívni a ligával kapcsolatban
+                tudjatok: a csoportok kihirdetése után a meccs oldalán, amíg a
+                meccs eredménye nem végleges, legfeljebb a kör határidejéig;
+                utána már nem. A telefonszámodat és az e-mail-címedet látja még
+                a ligád szervezője és az oldal adminja is, hogy fel tudjanak
+                hívni vagy írni tudjanak neked a ligával kapcsolatban
                 (párkeresés, nevezés, elakadt meccs): a szervező a ligája
                 játékosaiét a szervezői oldalakon, az admin mindenkiét. Más
                 játékos nem látja.

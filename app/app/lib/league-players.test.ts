@@ -18,6 +18,7 @@ const row = (id: string, name: string, o: Partial<LeaguePlayerRow> = {}): League
   id,
   name,
   level: "kezdo",
+  email: `${id}@x.hu`,
   phone: "+36 30 123 4567",
   seeking: false,
   seekingSince: null,

@@ -9,6 +9,7 @@ import { activityLine, overviewStatus, resultStatus, statusOf, stuckReason, type
 import { type Tone } from "./matches";
 import { clubNames, eventWho, eventsOf, groupCount, groupMembers, isSystemEvent, loadMatch, stateOf, storedEventText, toSchedulingEvent } from "./matches.server";
 import { formatPhone } from "./phone";
+import { isAnonymizedEmail } from "./account-deletion";
 import { resultOf, resultsOf, toResultEvent, toRuling, type MatchResults } from "./result-log.server";
 import { neutralDecisionText, resultEventText } from "./results";
 import { roundStatus, type RoundMatch, type RoundStatus } from "./round-status";
@@ -248,9 +249,10 @@ export type OrganizerMatch = {
   tone: Tone;
   stuck: StuckReason | null;
   activity: string;
-  // Both pairs with their players; phones only while the phase runs.
+  // Both pairs with their players; phones and email addresses only while the
+  // phase runs (Peter, 2026-11-28: the organizer writes to a stuck match).
   // id: for the Admin's link to the player's profile (#301).
-  pairs: { side: Side; name: string; active: boolean; players: { id: string; name: string; phone: string | null }[] }[];
+  pairs: { side: Side; name: string; active: boolean; players: { id: string; name: string; phone: string | null; email: string | null }[] }[];
   log: { id: number; at: Date; who: string; whoId: string | null; pair: string; text: string }[];
 };
 
@@ -304,7 +306,12 @@ export async function organizerMatch(leagueId: number, matchId: number, now = ne
       side,
       name: names[side],
       active: active[side],
-      players: ctx.pairs[side].players.map((p) => ({ id: p.id, name: p.name, phone: running ? formatPhone(p.phone) || null : null })),
+      players: ctx.pairs[side].players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        phone: running ? formatPhone(p.phone) || null : null,
+        email: running && !isAnonymizedEmail(p.email) ? p.email : null,
+      })),
     })),
     // Scheduling and result steps in order, then the rulings by time; a
     // ruling's id is negative so it can't clash with a step's.

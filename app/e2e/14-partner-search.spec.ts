@@ -60,7 +60,8 @@ test("Párt keresek: switched on by the player, paired by the Szervező", async 
   const seekers = playersTable(org.page);
   await expect(seekers).toContainText(KATA.name);
   await expect(seekers).toContainText(KRISTOF.name);
-  await expect(content(org.page)).not.toContainText("@example.test");
+  // The organizer writes to players (D187): their addresses are on the page.
+  await expect(content(org.page).locator('a[href^="mailto:"]').first()).toBeVisible();
   await expect(seekers.getByRole("row").filter({ hasText: KATA.name }).locator('a[href="tel:+36305551234"]')).toBeVisible();
   await org.page.getByRole("checkbox", { name: `${KATA.name} kijelölése` }).check();
   await org.page.getByRole("checkbox", { name: `${KRISTOF.name} kijelölése` }).check();
@@ -74,7 +75,8 @@ test("Párt keresek: switched on by the player, paired by the Szervező", async 
   const made = content(org.page).getByRole("row").filter({ hasText: KATA.name }).filter({ hasText: KRISTOF.name });
   await expect(made).toContainText("párkeresésből");
   await expect(made.locator('a[href="tel:+36305551234"]:visible')).toHaveCount(2);
-  await expect(content(org.page)).not.toContainText("@example.test");
+  // The organizer writes to players (D187): their addresses are on the page.
+  await expect(content(org.page).locator('a[href^="mailto:"]').first()).toBeVisible();
   await org.context.close();
 
   expect(

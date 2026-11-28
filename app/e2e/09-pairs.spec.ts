@@ -24,7 +24,6 @@ test("14. create, dissolve and change pairs; a published pair is locked", async 
 
   const { context, page } = await as(browser, ORGANIZER.email);
   await visit(page, "/admin/leagues/minta/pairs");
-  await expect(content(page)).not.toContainText("@example.test");
 
   // Pár létrehozása.
   await page.getByRole("button", { name: "Pár létrehozása" }).click();
@@ -88,7 +87,8 @@ test("14. create, dissolve and change pairs; a published pair is locked", async 
   await withdraw.getByRole("button", { name: "Mégse" }).click();
   await expect(withdraw).toHaveCount(0);
   await expect(locked).toContainText(/Nevezés \(.+\): Nevezett/);
-  await expect(content(page)).not.toContainText("@example.test");
+  // The organizer writes to players (D187): their addresses are on the page.
+  await expect(content(page).locator('a[href^="mailto:"]').first()).toBeVisible();
 
   // The players see the entry in Párod and both changes on Értesítések.
   const player = await as(browser, torok);

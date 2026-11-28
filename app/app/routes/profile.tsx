@@ -24,7 +24,7 @@ import { Button } from "~/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Label } from "~/components/ui/label";
 import { Switch } from "~/components/ui/switch";
-import { hasGoogleLogin, updateProfile } from "~/lib/auth/accounts.server";
+import { hasGoogleLogin, setOrganizerOnly, updateProfile } from "~/lib/auth/accounts.server";
 import { getActor } from "~/lib/auth/admin.server";
 import { roleLabel } from "~/lib/auth/permissions";
 import { initials, validateProfile, type ProfileErrors } from "~/lib/auth/rules";
@@ -117,6 +117,9 @@ export async function loader({ request }: Route.LoaderArgs) {
     vapidPublicKey: vapidPublicKey(),
     emailOn: channelEnabled(disabled, "email"),
     pushOn: channelEnabled(disabled, "push"),
+    // "Csak szervezőként használom": only for an account that organizes.
+    organizes: actor.leagues.length > 0 || actor.platformRole === "superadmin",
+    organizerOnly: user.organizerOnly,
     // "Nem kérek tippeket" (#444).
     tipsOff: tipsOff(disabled),
     // One push switch per topic (#349), for every account: anyone may play.
@@ -161,6 +164,10 @@ export async function action({ request }: Route.ActionArgs) {
     return { saved: true, errors: {} as ProfileErrors };
   }
   const enabled = form.get("enabled") === "1";
+  if (form.get("intent") === "organizer_only") {
+    await setOrganizerOnly(user.id, enabled);
+    return { ok: true };
+  }
   if (form.get("intent") === "tips") {
     await setTipsOff(user.id, enabled);
     return { ok: true };
@@ -359,6 +366,18 @@ export default function Profile({ loaderData: d, actionData }: Route.ComponentPr
               </div>
             </Form>
           </Block>
+
+          {d.organizes && (
+            <Block title="Szervezés">
+              <SettingSwitch
+                id="organizer-only"
+                label="Csak szervezőként használom"
+                description="Nem játszol a ligában: elrejtjük a játékos oldalakat (Kezdőlap, Tabella, Ranglista, Ligáim), és a szervezői áttekintéssel indulsz. Bármikor visszakapcsolhatod."
+                enabled={d.organizerOnly}
+                fields={{ intent: "organizer_only" }}
+              />
+            </Block>
+          )}
 
           <Block title="Fiók">
             <dl className="grid gap-4">

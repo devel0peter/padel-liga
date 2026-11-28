@@ -301,8 +301,8 @@ describe("organizerMatch (#158)", () => {
         name: "Játékos 2A – Játékos 2B",
         active: true,
         players: [
-          { id: expect.any(String), name: "Játékos 2A", phone: "+36 30 200 0001" },
-          { id: expect.any(String), name: "Játékos 2B", phone: "+36 30 200 0002" },
+          { id: expect.any(String), name: "Játékos 2A", phone: "+36 30 200 0001" , email: expect.stringContaining("@") },
+          { id: expect.any(String), name: "Játékos 2B", phone: "+36 30 200 0002" , email: expect.stringContaining("@") },
         ],
       },
       {
@@ -310,8 +310,8 @@ describe("organizerMatch (#158)", () => {
         name: "Játékos 4A – Játékos 4B",
         active: true,
         players: [
-          { id: expect.any(String), name: "Játékos 4A", phone: "+36 30 400 0001" },
-          { id: expect.any(String), name: "Játékos 4B", phone: "+36 30 400 0002" },
+          { id: expect.any(String), name: "Játékos 4A", phone: "+36 30 400 0001" , email: expect.stringContaining("@") },
+          { id: expect.any(String), name: "Játékos 4B", phone: "+36 30 400 0002" , email: expect.stringContaining("@") },
         ],
       },
     ]);
@@ -326,7 +326,8 @@ describe("organizerMatch (#158)", () => {
       },
       { id: expect.any(Number), at: hours(NOW, -2), who: "Játékos 4B", whoId: expect.any(String), pair: "Játékos 4A – Játékos 4B", text: "Megerősítette a megbeszélt időpontot" },
     ]);
-    expect(JSON.stringify(m)).not.toContain("@");
+    // The addresses only on the players, for the organizer to write (D187); none in the log.
+    expect(JSON.stringify(m!.log)).not.toContain("@");
   });
 
   it("a stuck match says why; an untouched one has an empty log", async () => {
@@ -347,6 +348,7 @@ describe("organizerMatch (#158)", () => {
     const m = (await O.organizerMatch(1, matchOf(2, 4), hours(DEADLINE, 1)))!;
     expect(m.running).toBe(false);
     expect(m.pairs.flatMap((p) => p.players.map((x) => x.phone))).toEqual([null, null, null, null]);
+    expect(m.pairs.flatMap((p) => p.players.map((x) => x.email))).toEqual([null, null, null, null]);
     expect(m.log).toHaveLength(2);
   });
 

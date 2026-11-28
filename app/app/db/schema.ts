@@ -210,6 +210,10 @@ export const users = sqliteTable("users", {
   // answer the one-time prompt. Personal data: never public or shown to other
   // players; for emails to a group of players (e.g. a women-only event).
   sex: text("sex", { enum: ["male", "female"] }),
+  // "Csak szervezőként használom" (Peter, 2026-11-28): an organizer who
+  // doesn't play hides the player pages from the menus, and Kezdőlap opens
+  // their organizer overview. Only counts while the account organizes.
+  organizerOnly: integer("organizer_only", { mode: "boolean" }).notNull().default(false),
   // Set on the first-login page; until then the account can't use the app.
   consentAt: integer("consent_at", { mode: "timestamp" }),
   // The latest login (a new session: Google or a login code), for the

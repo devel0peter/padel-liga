@@ -26,8 +26,10 @@ export type LeaguePlayerRow = {
   name: string;
   level: string | null;
   // Formatted ("+36 30 123 4567"), "" when none: the organizer calls players
-  // from here (D126). Never an email address.
+  // from here (D126).
   phone: string;
+  // The organizer writes to players from here (D187, Peter 2026-11-28).
+  email: string;
   // "Párt keresek" is on and they have no active pair in the league (D59),
   // and since when (the organizer sees it, as on Párkeresők); null when not.
   seeking: boolean;

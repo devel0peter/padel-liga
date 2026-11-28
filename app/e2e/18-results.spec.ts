@@ -25,17 +25,15 @@ function annasMatches(): { id: number; week: number; opponents: Player[] }[] {
   });
 }
 
-// The match as the organizer pages name it (#202, #220): "X a Y ellen", the
-// 1st pair first, "az" before a vowel.
-function versus(matchId: number): string {
+// The match's card on the round page (D187): named by both pairs' players, the 1st pair first.
+function cardName(matchId: number): string {
   const [r] = d1(
     `select ua.name as a1, ub.name as a2, va.name as b1, vb.name as b2 from matches m
      join pairs pa on pa.id = m.pair_a join users ua on ua.id = pa.player_a join users ub on ub.id = pa.player_b
      join pairs pb on pb.id = m.pair_b join users va on va.id = pb.player_a join users vb on vb.id = pb.player_b
      where m.id = ${matchId}`,
   ) as { a1: string; a2: string; b1: string; b2: string }[];
-  const b = `${r!.b1} – ${r!.b2}`;
-  return `${r!.a1} – ${r!.a2} ${/^[aáeéiíoóöőuúüű]/i.test(b) ? "az" : "a"} ${b} ellen`;
+  return `${r!.a1} – ${r!.a2} – ${r!.b1} – ${r!.b2}`;
 }
 
 const status = (page: Page) => page.getByRole("region", { name: "Állapot" });
@@ -216,7 +214,7 @@ test("23. dispute → the Szervező decides on Viták; a player can't open it", 
   // Meccsek (#158 -> Round page) shows the results: the decision, and the confirmed one.
   await visit(org.page, "/admin/leagues/minta/matches");
   await expect(content(org.page)).toContainText("Döntés: Mindkét pár vereséget kap (0:4, 0:4)");
-  await expect(content(org.page)).toContainText(versus(second!.id));
+  await expect(content(org.page).getByRole("listitem", { name: cardName(second!.id) })).toBeVisible();
   // From the 1st pair's side, whichever Anna's pair is.
   await expect(content(org.page)).toContainText(/Lejátszva: (4:1, 2:4, szuper tie-break 10:8|1:4, 4:2, szuper tie-break 8:10)/);
   await org.context.close();

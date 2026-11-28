@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { isAnonymizedEmail } from "./account-deletion";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { db } from "~/db/client.server";
@@ -99,8 +100,9 @@ export async function pairOverview(user: User, list: PairLeague[]): Promise<Pair
 export type LeaguePairRow = {
   id: number;
   // phone: formatted ("+36 30 123 4567"), "" when none. The league's
-  // Szervező and the Admin call players from Párok (D126); never public.
-  players: { id: string; name: string; level: string | null; phone: string }[];
+  // Szervező and the Admin call and write to players from Párok (D126; the
+  // email address since Peter, 2026-11-28, D187); never public.
+  players: { id: string; name: string; level: string | null; phone: string; email: string | null }[];
   elo: number | null;
   source: PairSource;
   status: "active" | "dissolved";
@@ -161,11 +163,13 @@ export async function leaguePairs(leagueId: number, now = new Date()): Promise<L
       aLevel: playerA.level,
       aElo: playerA.elo,
       aPhone: playerA.phone,
+      aEmail: playerA.email,
       bId: pairs.playerB,
       bName: playerB.name,
       bLevel: playerB.level,
       bElo: playerB.elo,
       bPhone: playerB.phone,
+      bEmail: playerB.email,
     })
     .from(pairs)
     .innerJoin(playerA, eq(playerA.id, pairs.playerA))
@@ -201,8 +205,8 @@ export async function leaguePairs(leagueId: number, now = new Date()): Promise<L
     return {
       id: r.id,
       players: [
-        { id: r.aId, name: r.aName, level: r.aLevel, phone: formatPhone(r.aPhone) },
-        { id: r.bId, name: r.bName, level: r.bLevel, phone: formatPhone(r.bPhone) },
+        { id: r.aId, name: r.aName, level: r.aLevel, phone: formatPhone(r.aPhone), email: isAnonymizedEmail(r.aEmail) ? null : r.aEmail },
+        { id: r.bId, name: r.bName, level: r.bLevel, phone: formatPhone(r.bPhone), email: isAnonymizedEmail(r.bEmail) ? null : r.bEmail },
       ],
       elo: averageElo({ elo: r.aElo, level: r.aLevel }, { elo: r.bElo, level: r.bLevel }),
       source: r.source,

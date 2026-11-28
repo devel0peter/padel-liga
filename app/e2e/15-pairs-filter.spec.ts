@@ -42,8 +42,9 @@ test("search and the Nincs a ligában filter, kept in the address", async ({ bro
   await page.getByRole("link", { name: "Szűrők törlése" }).click();
   await expect(bodyRows.filter({ hasText: anna.name })).toHaveCount(1);
 
-  // Never an email address; phone numbers tap to call (D126).
-  await expect(content(page)).not.toContainText("@example.test");
+  // Phone numbers tap to call (D126), addresses tap to write (D187).
+  // The organizer writes to players (D187): their addresses are on the page.
+  await expect(content(page).locator('a[href^="mailto:"]').first()).toBeVisible();
   await expect(bodyRows.filter({ hasText: anna.name }).locator('a[href="tel:+36301234567"]').first()).toBeVisible();
   // Szervező can also open league-scoped Levél nekik (#387).
   await visit(page, `${PAGE}?entry=entered`);

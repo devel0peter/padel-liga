@@ -63,7 +63,8 @@ test("a Szervező sees the names without a link, and gets 403 on a profile", asy
   await expect(content(page)).toContainText(anna.name);
   await expect(content(page).getByRole("link", { name: anna.name, exact: true })).toHaveCount(0);
   await visit(page, `${PLAYERS}?q=${encodeURIComponent(anna.name)}`);
-  await expect(content(page)).not.toContainText("@example.test");
+  // The organizer writes to players (D187): their addresses are on the page.
+  await expect(content(page).locator('a[href^="mailto:"]').first()).toBeVisible();
   await page.goto(`/admin/users/${String(id)}`);
   await expect(page.getByText("Ehhez nincs jogod")).toBeVisible();
   await context.close();

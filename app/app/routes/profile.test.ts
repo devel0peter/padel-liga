@@ -108,6 +108,18 @@ describe("Profil: level lock and Élő-pont", () => {
     expect(h.raw.prepare("select count(*) as n from notification_opt_outs").get().n).toBe(0);
   });
 
+  // "Csak szervezőként használom" (D187): saved on the account; only offered to an organizer.
+  it("saves Csak szervezőként használom, and offers it only to an organizer", async () => {
+    const loaded = async () => (await P.loader(args(get(free)))) as any;
+    expect(await loaded()).toMatchObject({ organizes: false, organizerOnly: false });
+    const post = (enabled: string) =>
+      new Request("http://localhost/profile", { method: "POST", headers: { Cookie: free }, body: new URLSearchParams({ intent: "organizer_only", enabled }) });
+    expect(await P.action(args(post("1")))).toEqual({ ok: true });
+    expect((await loaded()).organizerOnly).toBe(true);
+    expect(await P.action(args(post("0")))).toEqual({ ok: true });
+    expect((await loaded()).organizerOnly).toBe(false);
+  });
+
   // "Nem kérek tippeket" (#444): off for a new player; on and off again.
   it("saves Nem kérek tippeket", async () => {
     const off = async () => ((await P.loader(args(get(free)))) as any).tipsOff;

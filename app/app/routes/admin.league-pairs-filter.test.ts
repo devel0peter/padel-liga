@@ -118,10 +118,11 @@ describe("Párok search and filter (#148)", () => {
     expect((await pairsPage("?q=kovacs", cookie)).query).toEqual({ entry: null, q: "kovacs" });
   });
 
-  it("shows no email address; phone numbers only on the rows, to call (D126)", async () => {
+  it("shows the players' phones and email addresses on the rows, to call and to write (D126, D187)", async () => {
     for (const cookie of [await cookieFor("admin", "superadmin"), await cookieFor("szervezo", "player", 1)]) {
       const page = await pairsPage("?entry=not_in_league", cookie);
-      expect(JSON.stringify(page)).not.toContain("@");
+      expect(page.rows.flatMap((r: any) => r.players.map((p: any) => p.email)).every((e: string | null) => e === null || e.includes("@"))).toBe(true);
+      expect(JSON.stringify(page.candidates)).not.toContain("@");
       const phones = page.rows.flatMap((r: any) => r.players.map((p: any) => p.phone));
       expect(phones).toContain("+36 30 123 4567");
       // The player choices of "Pár létrehozása" and "Csere" carry none.

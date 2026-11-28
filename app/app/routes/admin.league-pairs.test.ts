@@ -83,7 +83,8 @@ describe("/admin/leagues/:league/pairs access (#97)", () => {
     const Players = await import("./admin.league-players");
     const page = await Players.loader(args(new Request("http://localhost/admin/leagues/gyor/players?tab=pairs", { headers: { Cookie: admin } })));
     expect(page.pairRows.map((r) => r.players.map((x) => x.id))).toEqual([["a", "b"]]);
-    expect(JSON.stringify(page)).not.toContain("@");
+    // The organizer writes to the players (D187): their addresses on the rows.
+    expect(page.pairRows[0]!.players.every((x) => x.email?.includes("@"))).toBe(true);
     expect(h.mails).toEqual([]);
   });
 

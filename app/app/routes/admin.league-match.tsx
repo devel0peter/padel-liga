@@ -1,4 +1,5 @@
 import { REASON_MAX } from "@padel-liga/rules";
+import { Mail } from "lucide-react";
 import { data, Form, useNavigation, useSearchParams } from "react-router";
 
 import type { Route } from "./+types/admin.league-match";
@@ -15,6 +16,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { requirePermission } from "~/lib/auth/admin.server";
 import { decideMatch, decisionPage } from "~/lib/decisions.server";
 import { formatDateTime, formatDeadline, formatSlot } from "~/lib/format";
+import { mailtoHref } from "~/lib/group-message";
 import { weekRange } from "~/lib/groups";
 import { getLeague } from "~/lib/leagues.server";
 import { STUCK_TEXT } from "~/lib/match-overview";
@@ -95,6 +97,8 @@ function resolveBack(slug: string, search: URLSearchParams): { to: string; label
 
 export default function LeagueMatch({ loaderData, actionData }: Route.ComponentProps) {
   const { league, match: m, decision: d, noShow, absent } = loaderData;
+  // The four players' addresses while the round runs (an anonymized account has none).
+  const everyone = m.pairs.flatMap((p) => p.players.flatMap((x) => (x.email ? [x.email] : [])));
   const [search] = useSearchParams();
   const busy = useNavigation().state !== "idle";
   const back = resolveBack(league.slug, search);
@@ -222,10 +226,20 @@ export default function LeagueMatch({ loaderData, actionData }: Route.ComponentP
             <div>
               <Badge variant={p.active ? "secondary" : "outline"}>{p.active ? "Lépett" : "Még nem lépett"}</Badge>
             </div>
-            {m.running && <Contacts contacts={p.players.map((x) => ({ name: x.name, phone: x.phone ?? "" }))} />}
+            {m.running && <Contacts contacts={p.players.map((x) => ({ name: x.name, phone: x.phone ?? "", email: x.email }))} />}
           </div>
         ))}
-        {!m.running && <p className="text-sm text-muted-foreground sm:col-span-2">A kör lezárult, a telefonszámok már nem látszanak.</p>}
+        {/* One email to all four players, in the organizer's own mail app (the app sends nothing). */}
+        {m.running && everyone.length > 0 && (
+          <a
+            href={mailtoHref(everyone, `Padelpárbaj: ${m.week}. heti meccsetek`, "") ?? undefined}
+            className="inline-flex min-h-11 w-fit items-center gap-2 rounded-xl bg-surface-3 px-4 text-sm font-semibold text-foreground no-underline hover:bg-surface-4 sm:col-span-2"
+          >
+            <Mail aria-hidden className="size-4" />
+            Levél mind a négy játékosnak
+          </a>
+        )}
+        {!m.running && <p className="text-sm text-muted-foreground sm:col-span-2">A kör lezárult, a telefonszámok és az e-mail-címek már nem látszanak.</p>}
       </section>
 
       <section className="grid gap-2" aria-label="Napló">

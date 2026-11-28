@@ -307,28 +307,31 @@ describe("projectDeadline (#362): outcomes and strikes if the deadline came now"
     expect(p.leaving).toEqual([]);
   });
 
-  it("strikes belong to the player: the player at 2 reaches 3 and the pair would leave, the partner at 0 reaches 1", () => {
+  it("strikes belong to the player: the player at 2 reaches 3 and the pair stays (no auto-leave, #453), the partner at 0 reaches 1", () => {
     const p = projectDeadline([m(1, 1, 2, { events: [proposal("a")] })], PAIRS, new Map([["2a", 2]]));
     expect(p.strikes.get("2a")).toEqual({ now: 2, after: 3 });
     expect(p.strikes.get("2b")).toEqual({ now: 0, after: 1 });
     expect(p.warned).toEqual([]);
-    expect(p.leaving).toEqual([2]);
+    expect(p.leaving).toEqual([]);
   });
 
-  it("two projected inactive matches count in match order: the warning at 2, then 3 and leaving", () => {
+  it("two projected inactive matches count in match order: both players reaching 2 are warned, no auto-leave (#453)", () => {
     const p = projectDeadline([m(2, 2, 3), m(1, 1, 2, { events: [proposal("a")] })], PAIRS, new Map([["2a", 1]]));
     expect(p.strikes.get("2a")).toEqual({ now: 1, after: 3 });
     expect(p.strikes.get("3a")).toEqual({ now: 0, after: 1 });
-    // Match 1 first: 2a reaches 2 (the warning), then match 2 brings 2a to 3.
-    expect(p.warned).toEqual([{ pairId: 2, userId: "2a" }]);
-    expect(p.leaving).toEqual([2]);
+    // Match 1 first: 2a reaches 2 (the warning), then match 2 brings 2a to 3 and 2b to 2 (warning).
+    expect(p.warned).toEqual([
+      { pairId: 2, userId: "2a" },
+      { pairId: 2, userId: "2b" },
+    ]);
+    expect(p.leaving).toEqual([]);
   });
 
-  it("a pair already at 3 is on the leaving list; a withdrawn pair's match gives no strike", () => {
+  it("a pair already at 3 does not auto-leave (#453); a withdrawn pair's match gives no strike", () => {
     const p = projectDeadline([m(1, 1, 4, { withdrawn: true })], PAIRS, new Map([["3b", 3]]));
     expect(p.decisions.get(1)).toEqual({ kind: "leave", reason: "withdrawn" });
     expect(p.strikes.get("1a")!.after).toBe(0);
-    expect(p.leaving).toEqual([3]);
+    expect(p.leaving).toEqual([]);
   });
 
   it("only the given pairs' own players are counted: anyone else (a substitute) never gets a strike", () => {

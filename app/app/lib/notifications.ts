@@ -645,27 +645,26 @@ export function matchResolvedMessage(input: { matchId: number; outcome: string }
   };
 }
 
-// A strike (#294, spec 8 and 13), with the season's count. `leaving`: a
-// player of the pair has 3 (maybe the partner, after a partner change), so
-// the pair leaves at the end of the phase. No names: a lock screen is not a
-// private place.
+// A strike (#294, #453, spec 8 and 13), with the season's count. No automatic
+// removal on 3rd strike: strikes stay visible with reasons for the organizer,
+// who may remove persistently inactive pairs from the next round. No names.
 export function strikeMessage(input: { count: number; leaving: boolean; source: "deadline" | "no_show"; matchId: number | null }): Message {
   const why =
     input.source === "no_show"
       ? "Nem jelentetek meg egy lefixált meccsen."
       : "A határidőig nem próbáltatok egyeztetni a meccsre (vagy 24 órán belül lemondtátok, és nem pótoltátok).";
   const url = input.matchId ? matchUrl(input.matchId) : "/home";
-  const out = "A párod és te a kör végén kikerültök a ligából; a kör eredményei maradnak. A következő szezonban újra nevezhettek.";
-  if (input.count >= 3) return { title: `${input.count}. fekete pont: a kör végén kikerültök`, body: `${why} ${out}`, url };
-  if (input.leaving)
+  const info =
+    "A fekete pontokat indoklással látja a szervező, aki tartós inaktivitás esetén kiveheti a párotokat a következő körből (később újra nevezhettek). Ha betegség vagy pályalemondás miatt kaptad, szólj a szervezőnek.";
+  if (input.count >= 3)
     return {
-      title: "Fekete pontot kaptál: a kör végén kikerültök",
-      body: `${why} Ebben a szezonban ${input.count} fekete pontod van, a párodnak már 3. ${out}`,
+      title: `${input.count}. fekete pont`,
+      body: `${why} Ebben a szezonban már ${input.count} fekete pontod van. ${info}`,
       url,
     };
   return {
     title: input.count === 2 ? "2. fekete pont: figyelmeztetés" : "Fekete pontot kaptál",
-    body: `${why} Ebben a szezonban ${input.count} fekete pontod van; a 3.-nál a párod és te a kör végén kikerültök. Ha betegség vagy pályalemondás miatt kaptad, szólj a szervezőnek.`,
+    body: `${why} Ebben a szezonban ${input.count} fekete pontod van. ${info}`,
     url,
   };
 }

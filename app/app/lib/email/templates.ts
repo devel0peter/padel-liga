@@ -124,9 +124,10 @@ export function pairCreated(input: {
   );
 }
 
-// A player's 2nd strike (#294, spec 8 and 13): the warning. Says what a 3rd
-// one means and that the organizer can cancel a strike with a reason. No
-// other player is named.
+// A player's 2nd strike (#294, #453, spec 8 and 13): the warning. Says that
+// strikes are logged with reasons for the organizer (who may remove persistently
+// inactive pairs from the next round) and that the organizer can cancel a strike
+// with a reason. No other player is named.
 export function strikeWarning(input: { to: string; league: string; season: string }): Email {
   const home = `${SITE_URL}/home`;
   return buildPlain(
@@ -134,7 +135,7 @@ export function strikeWarning(input: { to: string; league: string; season: strin
     [
       `Szia ${input.to}!`,
       `Megkaptad a 2. fekete pontodat ebben a szezonban (${input.season}, ${input.league}). Fekete pont jár, ha a határidőig nem próbáltatok egyeztetni, ha 24 órán belül lemondtátok az időpontot és nem pótoltátok, vagy ha nem jelentetek meg.`,
-      `Ha lesz egy 3., a párod és te a kör végén kikerültök a ligából. A következő szezonban újra nevezhettek, akkor a fekete pontok is nullázódnak.`,
+      `A fekete pontokat indoklással látja a szervező. Tartós inaktivitás esetén a szervező kiveheti a párotokat a következő körből (egy későbbi körre újra nevezhettek).`,
       `Ha betegség vagy a pálya lemondása miatt kaptad, írj a szervezőnek: indokkal törölheti.`,
       home,
       SIGNATURE,

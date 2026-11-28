@@ -159,7 +159,7 @@ The organizer can always override the outcome manually.
 - A substitute (section 4) never gets a strike; the pair's two players do, also one marked as not playing (D175).
 - Strikes belong to the player and follow them across partner changes. They reset at the start of each season.
 - **2nd strike:** a warning email to the player, unless the pair already leaves (the partner has 3); then the leaving notice instead (D103a).
-- **3rd strike:** the player's pair leaves the league at the end of the current phase, not immediately, so that phase's results (including the walkovers its opponents won) stand. At the round switch, apply promotion and relegation first, then remove the pair and re-cut the groups top-down so pairs below move up into the hole (as in the season carry-over, section 10). The player's partner may form a new pair (placed as a re-formed pair). The pair may enter the next season like anyone else: no flag and no organizer approval (strikes reset at the season start; decision log, 2026-11-03, D82).
+- **3rd strike (D190, #453, supersedes auto-leave part of D82/D103a):** no automatic removal from the next round or season. Strikes continue to be recorded with reasons and highlighted for organizers (3+ strikes in red on Játékosok → Fekete pontok and Párok), who decide whether to warn the pair or manually remove them from the next round ("Kivétel a szezonból"); removal is not a season ban and the pair may re-enter a later round normally. Strikes still reset at the start of a new season.
 - The organizer can cancel a strike with a reason (illness, a club cancelling the court); the cancellation is logged and the count is recomputed. An override of a resolved match leaves its strikes; the organizer cancels them separately.
 - Where they show: the player's own count on their season card on Kezdőlap; the counts and the season's strikes on the organizer's Párok page, with the cancel. Never on a public page (decision log, 2026-11-05, D103a).
 
@@ -249,7 +249,7 @@ Every email goes out by itself as soon as it is made, within the daily limit; wh
 - A permanent partner change (`partner_change`, decision log, 2026-11-24, D178, #402; D180, #416; section 4): the new partner when asked and the leaving player once it is final (approved), in the app, by push and by one email each (sent from the queue after the response, D150); in the app and by push only: the starter when the new partner answers and when it is approved, the new partner when it is approved or the starter takes it back, and all three when the organizer rejects it (with the reason), undoes it, or it can't start. Push topic "Csoport és szezon". The opponents get the usual absence notice (`absence_marked`) per marked match, naming the new partner.
 - A result was disputed, to the pair that recorded it: "Vitatják az eredményt", the organizer decides. In the app and by push only, no email, not a digest item; no names or score in the text (decision log, 2026-11-03, #178, D86).
 - The match is tomorrow (the evening before an accepted slot). In the app and by push only for now, no email (D83).
-- A 3rd strike: the pair leaves at the end of the phase. In the app and by push (D103a).
+- A 3rd (or further) strike: tells the player their count and that the organizer can decide whether they continue in the next round; no automatic removal (D190, #453). In the app and by push (D103a).
 - End of a phase, with your new group.
 - End of a season: a recap per player (matches played and won, set and game difference, Elo at the start and end of the season, their group and division in each phase, a division or group win) with a "Nevezünk újra" button for the pair.
 
@@ -270,7 +270,7 @@ Every email goes out by itself as soon as it is made, within the daily limit; wh
 - Reminder to both pairs if neither has proposed slots 2 days into the match's scheduled week.
 - Reminder at the end of the scheduled week if the match is still unplayed ("pótoljátok a kör végéig").
 - Reminder 3 days before the deadline if the match is still unscheduled.
-- A 1st or 2nd strike, with the count (the 2nd is the warning). For now in the app and by push, not a digest item; the 2nd also sends one warning email on its own, unless the pair already leaves (the partner has 3): then the 3rd strike's leaving notice instead, to both players (D103a).
+- A 1st or 2nd strike, with the count (the 2nd is the warning). For now in the app and by push, not a digest item; the 2nd also sends one warning email on its own (D103a, D190).
 - Reminder 2 days before the registration window closes, to pairs that haven't re-entered.
 
 **Reminders for people stuck before entering** (email only, decision log, 2026-11-02, #155, D73). Each situation gets one automatic reminder with the person's own next step, never a second, even if they stay stuck or fall back into it. A person (by address) gets at most one per league season across the three situations (D83): due in two, they get the earlier one's (B before C before D) and never the other that season; D then goes only to the player not reminded yet. (A, for an invited address on the interest list without an account, went with the list: D129, #333.)

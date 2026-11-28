@@ -551,6 +551,27 @@ export function matchResultReminder(input: { to: string; matchId: number }, unsu
   );
 }
 
+// Sunday 18:00 and Monday 08:00 nudges for scheduled matches still without a
+// result (#454). Names nobody else; includes an unsubscribe link.
+export function matchResultNudge(input: { to: string; matchId: number; kind: "sun" | "mon" }, unsubscribeUrl: string): Email {
+  const link = `${SITE_URL}/matches/${input.matchId}`;
+  const subject =
+    input.kind === "sun" ? `Írjátok be az eredményt – ${SITE_NAME}` : `12:00-ig írjátok be az eredményt – ${SITE_NAME}`;
+  const body =
+    input.kind === "sun"
+      ? "Ma éjfélig játszhattok, az eredményt holnap 12:00-ig írjátok be."
+      : "12:00-ig írjátok be az eredményt, utána a meccs elmaradtnak számít.";
+  return buildPlain(
+    subject,
+    [input.to ? `Szia ${input.to}!` : "Szia!", body, "A meccs oldala:", link, SIGNATURE],
+    [link],
+    footer(
+      `Azért kaptad ezt a levelet, mert a pároddal játszol a ${SITE_URL.replace("https://", "")} ligájában. Az értesítéseket a profilodban állíthatod be.`,
+      unsubscribeUrl,
+    ),
+  );
+}
+
 // Morning summary of the previous Budapest day's sign-up events for a league's
 // organizers (#383). No player names or contact data.
 export function newSignupsDaily(input: {

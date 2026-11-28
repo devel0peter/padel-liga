@@ -5,6 +5,7 @@ import {
   other,
   resultActions,
   resultState,
+  resultWindowClosed,
   validateScore,
   type MatchScore,
   type ResultEventKind,
@@ -76,12 +77,15 @@ export const lostRace = (e: unknown) => /NOT NULL constraint failed: match_(even
  * on the match in one batch. If someone else's step got in first, nothing is
  * written. Then the pairs are told (spec 13).
  */
+const ROUND_CLOSED = "A kör lezárult, az eredményt hétfő 12:00-ig lehetett beírni.";
+
 export async function resultStep(userId: string, matchId: number, input: ResultInput, now = new Date()): Promise<ResultStepResult> {
   const ctx = await loadMatch(matchId);
   if (!ctx) return { ok: false, error: NOT_FOUND };
   const side = sideOf(ctx, userId);
   if (!side) return { ok: false, error: NOT_FOUND };
   if (ctx.voided) return { ok: false, error: VOIDED };
+  if (resultWindowClosed(ctx.match.deadline, now)) return { ok: false, error: ROUND_CLOSED };
   const before = await resultOf(ctx.match);
   const can = resultActions(before.state, side);
 
@@ -197,7 +201,7 @@ async function tellPairs(ctx: MatchContext, side: Side, kind: ResultEventKind, a
             deadline: ctx.match.deadline,
             venue: null,
             score,
-            autoAcceptAt: autoAcceptAt(after)!,
+            autoAcceptAt: autoAcceptAt(after, ctx.match.deadline)!,
           },
         })),
       );
@@ -244,14 +248,15 @@ export const AUTO_ACCEPT_BATCH = 10;
 
 /**
  * Accepts every result that has waited 48 hours without an answer (spec 7),
- * from the cron: a ruling in match_decisions (no user), the match
- * final, and both pairs told in the app and by push (a digest item). A result
- * answered meanwhile is left alone (the revision guard), and so is a match
- * of a pair withdrawn mid-phase (#34), which doesn't count. Returns how many.
+ * or reached the round's Mon 12:00 deadline run (#454), from the cron: a
+ * ruling in match_decisions (no user), the match final, and both pairs told in
+ * the app and by push (a digest item). A result answered meanwhile is left
+ * alone (the revision guard), and so is a match of a pair withdrawn mid-phase
+ * (#34), which doesn't count. Returns how many.
  */
 export async function autoAcceptResults(now = new Date(), limit = AUTO_ACCEPT_BATCH): Promise<number> {
   const pending = await db
-    .select({ id: matches.id, pairA: matches.pairA, pairB: matches.pairB, revision: matches.revision })
+    .select({ id: matches.id, pairA: matches.pairA, pairB: matches.pairB, revision: matches.revision, deadline: matches.deadline })
     .from(matches)
     .where(and(eq(matches.status, "result_pending"), noWithdrawnPair))
     .orderBy(asc(matches.id));
@@ -259,7 +264,7 @@ export async function autoAcceptResults(now = new Date(), limit = AUTO_ACCEPT_BA
   const results = await resultsOf(pending, db.select({ id: matches.id }).from(matches).where(eq(matches.status, "result_pending")));
   const due = pending
     .map((m) => ({ ...m, results: results.get(m.id)! }))
-    .filter((m) => m.results && autoAcceptDue(m.results.state, now))
+    .filter((m) => m.results && autoAcceptDue(m.results.state, now, m.deadline))
     .slice(0, limit);
 
   const accepted: (typeof due)[number][] = [];

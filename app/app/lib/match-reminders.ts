@@ -126,6 +126,37 @@ export function resultReminderDue(m: ResultReminderMatch, now: Date): boolean {
   return budapestDay(now) >= addDays(budapestDay(m.state.slot), 2);
 }
 
+export type ResultNudgeKind = "match_result_nudge_sun" | "match_result_nudge_mon";
+
+/**
+ * Sunday 18:00 and Monday 08:00 Budapest nudges (#454) for scheduled matches
+ * still without a result:
+ * - match_result_nudge_sun: on the deadline's day from 18:00 until deadline;
+ * - match_result_nudge_mon: on the resolution day (Monday) from 08:00 until 12:00.
+ */
+export function resultNudgeDue(m: ResultReminderMatch, now: Date): ResultNudgeKind | null {
+  if (m.withdrawn || m.openNoShow) return null;
+  if (!UNPLAYED.includes(m.status) || m.state.status !== "scheduled") return null;
+  const runAt = resolutionDue(m.deadline);
+  if (now.getTime() >= runAt.getTime()) return null;
+  const today = budapestDay(now);
+  const hour = budapestHour(now);
+  if (today === budapestDay(m.deadline) && hour >= 18 && now.getTime() < m.deadline.getTime()) {
+    return "match_result_nudge_sun";
+  }
+  if (today === budapestDay(runAt) && hour >= 8) {
+    return "match_result_nudge_mon";
+  }
+  return null;
+}
+
+export const isResultNudgeRun = (now: Date) => {
+  const day = budapestDay(now);
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+  const h = budapestHour(now);
+  return (weekday === 0 && h >= 18) || (weekday === 1 && h >= 8 && h < 12);
+};
+
 // --- Texts -------------------------------------------------------------------
 // In the app, by push and in the digest; no names (a lock screen is not a
 // private place). Each links to the match page.
@@ -177,6 +208,21 @@ export function resultReminderMessage(input: { matchId: number }): Message {
     body: "Írjátok be az eredményt a meccs oldalán.",
     url: matchUrl(input.matchId),
   };
+}
+
+// Sunday 18:00 and Monday 08:00 nudges for matches with an agreed time and no result (#454).
+export function resultNudgeMessage(kind: ResultNudgeKind, input: { matchId: number }): Message {
+  return kind === "match_result_nudge_sun"
+    ? {
+        title: "Írjátok be az eredményt",
+        body: "Ma éjfélig játszhattok, az eredményt holnap 12:00-ig írjátok be.",
+        url: matchUrl(input.matchId),
+      }
+    : {
+        title: "Utolsó órák az eredmény beírására",
+        body: "12:00-ig írjátok be az eredményt, utána a meccs elmaradtnak számít.",
+        url: matchUrl(input.matchId),
+      };
 }
 
 // One digest per player (spec 13): only the items not opened in the app yet,

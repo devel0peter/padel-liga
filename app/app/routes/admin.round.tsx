@@ -663,6 +663,35 @@ export default function AdminRound({ loaderData, actionData }: Route.ComponentPr
             </div>
           ) : (
             <>
+              {(() => {
+                const missing = rawMatches.filter((m) => m.missingResult);
+                if (missing.length === 0) return null;
+                return (
+                  <Card className="max-w-3xl border-amber-300 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20">
+                    <CardContent className="grid gap-2 pt-4">
+                      <p className="m-0 text-sm font-semibold">Eredmény hiányzik ({missing.length})</p>
+                      <p className="m-0 text-xs text-muted-foreground">
+                        Ezeknek a meccseknek lejárt a leegyeztetett időpontja, de még nincs beírt eredményük.
+                      </p>
+                      <ul className="grid gap-1.5">
+                        {missing.map((m) => (
+                          <li key={m.id} className="flex items-center justify-between gap-2 text-sm">
+                            <span>
+                              {m.groupNumber}. csoport · {m.names.a} – {m.names.b}
+                            </span>
+                            <Link
+                              to={`/admin/leagues/${league.slug}/matches/${m.id}?from=${encodeURIComponent(backUrl)}`}
+                              className="shrink-0 font-medium underline underline-offset-4"
+                            >
+                              Megnyitás
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                );
+              })()}
               <MatchFilters groups={groupNumbers} weeks={weekNumbers} stuckCount={stuckCount} running={running} />
               {shown.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nincs a szűrésnek megfelelő meccs.</p>

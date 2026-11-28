@@ -534,6 +534,35 @@ describe("auto-accept after 48 hours (#28)", () => {
     expect(await R.autoAcceptResults(late, 2)).toBe(2);
     expect(await R.autoAcceptResults(late, 2)).toBe(1);
   });
+
+  it("allows recording until Mon 12:00, auto-accepts pending at Mon 12:00, and refuses at Mon 12:01 (#454)", async () => {
+    const { resolutionDue } = await import("@padel-liga/rules");
+    const mon12 = resolutionDue(DEADLINE);
+    const mon10 = new Date(mon12.getTime() - 2 * HOUR);
+    const mon11 = new Date(mon12.getTime() - HOUR);
+    const mon1159 = new Date(mon12.getTime() - 60_000);
+    const mon1201 = new Date(mon12.getTime() + 60_000);
+
+    // Recorded Mon 10:00 and confirmed Mon 11:00 -> final
+    const first = setup();
+    expect(await R.resultStep(first.rec, first.id, { kind: "record", clubId: 1, score: score(WIN) }, mon10)).toMatchObject({ ok: true });
+    expect(await R.resultStep(first.opp, first.id, { kind: "confirm" }, mon11)).toMatchObject({ ok: true });
+    expect(matchRow(first.id).status).toBe("final");
+
+    // Recorded Mon 11:00, not confirmed -> auto-accepted at Mon 12:00 (even though < 48h)
+    const m2 = matchOf(2, 4);
+    expect(await R.resultStep(`p${matchRow(m2).pair_a}a`, m2, { kind: "record", clubId: 1, score: score(WIN) }, mon11)).toMatchObject({ ok: true });
+    expect(await R.autoAcceptResults(mon1159)).toBe(0);
+    expect(await R.autoAcceptResults(mon12)).toBe(1);
+    expect(matchRow(m2).status).toBe("final");
+
+    // Mon 12:01 -> recording is refused with the Hungarian closed-round message
+    const m3 = matchOf(1, 4);
+    expect(await R.resultStep(`p${matchRow(m3).pair_a}a`, m3, { kind: "record", clubId: 1, score: score(WIN) }, mon1201)).toEqual({
+      ok: false,
+      error: "A kör lezárult, az eredményt hétfő 12:00-ig lehetett beírni.",
+    });
+  });
 });
 
 void flip;

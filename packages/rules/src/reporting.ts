@@ -4,6 +4,7 @@
 // organizer, who can also set or override any match's outcome with a reason.
 // Pure: no I/O. The score rules are in results.ts, the table in standings.ts.
 
+import { resolutionDue } from "./deadline";
 import { validateScore, type MatchScore, type SetGames, type Side } from "./results";
 import { other } from "./scheduling";
 import type { MatchOutcome } from "./standings";
@@ -82,10 +83,12 @@ export type ResultActions = {
 /**
  * What `side` can do with the result: record it while there is none (either
  * pair), correct its own while the other pair hasn't answered, confirm or
- * dispute the other pair's. A disputed or final result takes no player step:
- * the organizer decides (#29).
+ * dispute the other pair's. A disputed or final result, or a match whose
+ * round closed (Mon 12:00 Budapest, #454), takes no player step: the
+ * organizer decides (#29).
  */
-export function resultActions(state: ResultState, side: Side): ResultActions {
+export function resultActions(state: ResultState, side: Side, closed = false): ResultActions {
+  if (closed) return { record: false, confirm: false, dispute: false };
   if (state.status === "none") return { record: true, confirm: false, dispute: false };
   if (state.status === "recorded") {
     const theirs = state.by !== side;
@@ -94,14 +97,19 @@ export function resultActions(state: ResultState, side: Side): ResultActions {
   return { record: false, confirm: false, dispute: false };
 }
 
-// When a waiting result is accepted by itself.
-export function autoAcceptAt(state: ResultState): Date | null {
-  return state.status === "recorded" ? new Date(state.at.getTime() + AUTO_ACCEPT_HOURS * 3600_000) : null;
+// When a waiting result is accepted by itself: 48 hours after recording, or
+// at the round's deadline run (Mon 12:00 Budapest, #454), whichever comes first.
+export function autoAcceptAt(state: ResultState, deadline?: Date): Date | null {
+  if (state.status !== "recorded") return null;
+  const by48h = new Date(state.at.getTime() + AUTO_ACCEPT_HOURS * 3600_000);
+  if (!deadline) return by48h;
+  const byRun = resolutionDue(deadline);
+  return by48h.getTime() < byRun.getTime() ? by48h : byRun;
 }
 
-/** True once a recorded result has waited 48 hours without an answer (spec 7). */
-export function autoAcceptDue(state: ResultState, now: Date): boolean {
-  const due = autoAcceptAt(state);
+/** True once a recorded result has waited 48 hours without an answer, or at the Mon 12:00 run (#454). */
+export function autoAcceptDue(state: ResultState, now: Date, deadline?: Date): boolean {
+  const due = autoAcceptAt(state, deadline);
   return due !== null && now.getTime() >= due.getTime();
 }
 

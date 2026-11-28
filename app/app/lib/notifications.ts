@@ -60,9 +60,11 @@ export type PlayerKind =
   | "match_week_end"
   | "match_deadline_soon"
   | "match_tomorrow"
-  // Result reminder (#430): 2nd Budapest morning after an agreed time with no
-  // result; in-app, push (Emlékeztetők) and a standalone email.
+  // Result reminder (#430) and Sunday 18:00 / Monday 08:00 nudges (#454):
+  // in-app, push (Emlékeztetők) and standalone email.
   | "match_result_reminder"
+  | "match_result_nudge_sun"
+  | "match_result_nudge_mon"
   // Results (#28): waiting for confirmation is instant (also by email); a
   // confirmed or auto-accepted result and an organizer's decision (#29) are
   // digest items.
@@ -149,6 +151,8 @@ export const KIND_TOPIC: Readonly<Record<PlayerKind, PushTopic>> = {
   match_deadline_soon: "reminders",
   match_tomorrow: "reminders",
   match_result_reminder: "reminders",
+  match_result_nudge_sun: "reminders",
+  match_result_nudge_mon: "reminders",
   match_result: "results",
   match_result_confirmed: "results",
   match_decided: "results",
@@ -739,6 +743,8 @@ const TONES: Record<string, NoticeTone> = {
   match_deadline_soon: "warning",
   match_no_proposal: "warning",
   match_result_reminder: "warning",
+  match_result_nudge_sun: "warning",
+  match_result_nudge_mon: "warning",
   partner_change_waiting: "warning",
   round_draft_ready: "warning",
   new_signup: "info",

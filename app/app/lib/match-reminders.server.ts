@@ -19,16 +19,20 @@ import {
   digestItems,
   dueReminders,
   isMorningRun,
+  isResultNudgeRun,
   isTomorrowRun,
   MATCH_REMINDER_EMAILS,
   morningKey,
   reminderMessage,
+  resultNudgeDue,
+  resultNudgeMessage,
   resultReminderDue,
   resultReminderMessage,
   tomorrowDue,
   tomorrowMessage,
   type DigestItem,
   type DigestReminder,
+  type ResultNudgeKind,
 } from "./match-reminders";
 
 // Match reminders and the daily digest in D1 (#31, spec 13). The cron
@@ -43,7 +47,7 @@ import {
 // the next run of the same morning or evening. A run overlapping another
 // fails that batch on the claim's key and makes nothing twice.
 
-type Kind = DigestReminder | "match_tomorrow" | "match_result_reminder";
+type Kind = DigestReminder | "match_tomorrow" | "match_result_reminder" | ResultNudgeKind;
 type Claim = { matchId: number; kind: Kind; slot: number };
 type Items = { kind: StoredKind; messages: { userId: string; message: Message }[] };
 type Work = { claims: Claim[]; items: Items[]; emails: ReminderEmail[]; sends: boolean };
@@ -221,6 +225,43 @@ export async function queueResultReminders(now: Date, running: RunningMatch[], b
   return commit(work, ["match_result_reminder"], now, budget);
 }
 
+/**
+ * Sunday 18:00 and Monday 08:00 result nudges (#454): to the four active
+ * players of each scheduled match still without a result, in the app, by push
+ * (topic Emlékeztetők), and by email. Claimed with slot = 0 so each nudge goes
+ * out at most once per match.
+ */
+export async function queueResultNudges(now: Date, running: RunningMatch[], budget: Budget): Promise<{ sent: number; left: number }> {
+  const due = running.flatMap((m) => {
+    const kind = resultNudgeDue(m, now);
+    return kind ? [{ m, kind }] : [];
+  });
+  if (due.length === 0) return { sent: 0, left: 0 };
+  if (!fits(budget, 1)) return { sent: 0, left: due.length };
+  const kinds: ResultNudgeKind[] = ["match_result_nudge_sun", "match_result_nudge_mon"];
+  const claimed = await claimedOf(kinds, now);
+  const work = due.flatMap(({ m, kind }): Work[] => {
+    const claim: Claim = { matchId: m.id, kind, slot: 0 };
+    if (claimed.has(key(claim))) return [];
+    const message = resultNudgeMessage(kind, { matchId: m.id });
+    const people = activePlayers(m);
+    const emails: ReminderEmail[] = people.map((p) => ({
+      kind,
+      toEmail: p.email,
+      input: { to: p.firstName || p.name, matchId: m.id },
+    }));
+    return [
+      {
+        claims: [claim],
+        items: [{ kind, messages: people.map((p) => ({ userId: p.id, message })) }],
+        emails,
+        sends: true,
+      },
+    ];
+  });
+  return commit(work, kinds, now, budget);
+}
+
 // What sendDigests needs: the take, the players, the suppressed addresses and
 // email switch, and the batch.
 const DIGEST_QUERIES = 5;
@@ -319,11 +360,12 @@ const RUNNING_QUERIES = 5;
 /**
  * The cron's part (#31): from 07:00 Budapest the day's digest reminders, then
  * the digest, once a day (in the first run that finishes them, until noon);
- * from 18:00 to 21:00 "holnap meccs". Other runs do nothing. `emails` says
- * which of the two emails go out (MATCH_REMINDER_EMAILS: none for now,
- * #191); the items and pushes go out either way. A digest left off takes
- * nothing, so switched back on it starts from the last day's items.
- * Returns the log line, also when the run left work for the next one (#183).
+ * from 18:00 to 21:00 "holnap meccs"; Sunday 18:00 and Monday 08:00 result
+ * nudges (#454). Other runs do nothing. `emails` says which of the two emails
+ * go out (MATCH_REMINDER_EMAILS: none for now, #191); the items and pushes go
+ * out either way. A digest left off takes nothing, so switched back on it
+ * starts from the last day's items. Returns the log line, also when the run
+ * left work for the next one (#183).
  */
 export async function runMatchReminders(
   now = new Date(),
@@ -331,15 +373,16 @@ export async function runMatchReminders(
   emails = MATCH_REMINDER_EMAILS,
 ): Promise<string | null> {
   const tomorrow = isTomorrowRun(now);
-  if (!isMorningRun(now) && !tomorrow) return null;
+  const nudge = isResultNudgeRun(now);
+  if (!isMorningRun(now) && !tomorrow && !nudge) return null;
   // A morning already done has nothing to leave for the next run (#279).
-  if (!tomorrow && knownMorningDone(now)) return null;
+  if (!tomorrow && !nudge && knownMorningDone(now)) return null;
   // Every run that has no room says so (#222), the morning's first check
   // included.
   const noRoom = "match reminders: no room in this run; left for the next one";
   if (!fits(budget, 1)) return noRoom;
   const morning = isMorningRun(now) && !(await morningFinished(now));
-  if (!morning && !tomorrow) return null;
+  if (!morning && !tomorrow && !nudge) return null;
   const done: string[] = [];
   const left: string[] = [];
   if (!fits(budget, RUNNING_QUERIES)) return noRoom;
@@ -363,6 +406,11 @@ export async function runMatchReminders(
         left.push("the morning's done mark");
       }
     }
+  }
+  if (nudge) {
+    const n = await queueResultNudges(now, running, budget);
+    if (n.sent) done.push(`result nudges for ${n.sent} matches`);
+    if (n.left) left.push(`result nudges for ${n.left} matches`);
   }
   if (tomorrow) {
     const t = await queueTomorrowReminders(now, running, budget, emails.tomorrow);

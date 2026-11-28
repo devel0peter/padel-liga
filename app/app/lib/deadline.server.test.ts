@@ -49,7 +49,7 @@ const PHASES = ["2026-11-08T23:00:00Z", "2026-11-29T23:00:00Z", "2027-01-03T23:0
 const PUBLISHED = new Date("2026-11-08T08:00:00Z");
 const NOW = at("2026-11-10", 11);
 // Monday after phase 1's deadline (Sunday 29 Nov, 23:59).
-const MONDAY_6 = at("2026-11-30", 6);
+const MONDAY_6 = at("2026-11-30", 12);
 
 async function freshDb() {
   h.raw = migratedDatabase();
@@ -260,7 +260,7 @@ describe("resolving unplayed matches at the deadline (#11)", () => {
     expect(waiting).toContain(ids[0]);
     expect(r).toEqual({ resolved: 9 - waiting.length, left: true });
     expect(all("select id from matches where group_id != ? and status != 'final'", first.group_id)).toEqual([]);
-    const next = await resolveDeadlines(at("2026-11-30", 6, 10), undefined, 25);
+    const next = await resolveDeadlines(at("2026-11-30", 12, 10), undefined, 25);
     expect(next).toEqual({ resolved: waiting.length, left: false });
     // Each count told once, in order: no "2. fekete pont" twice.
     for (const u of all("select distinct user_id from strikes").map((x: any) => x.user_id as string)) {

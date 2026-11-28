@@ -30,6 +30,8 @@ export type MessageKind =
   | "match_digest"
   | "match_tomorrow"
   | "match_result_reminder"
+  | "match_result_nudge_sun"
+  | "match_result_nudge_mon"
   | "strike_warning"
   | "season_start"
   | "round_extended"

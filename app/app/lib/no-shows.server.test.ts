@@ -53,7 +53,7 @@ const PUBLISHED = new Date("2026-11-08T08:00:00Z");
 const NOW = at("2026-11-10", 11);
 const SLOT = at("2026-11-12", 18);
 const AFTER = at("2026-11-12", 19);
-const MONDAY_6 = at("2026-11-30", 6);
+const MONDAY_6 = at("2026-11-30", 12);
 
 // League 1 (Győr): pairs 1–7 (p<n>a, p<n>b) in two published groups; o is the
 // Szervező, adm an Admin, q the Szervező of league 2.
@@ -355,7 +355,7 @@ describe("the deadline resolution and a waiting report (#33, #11)", () => {
     expect(one("select status from matches where id = ?", id).status).toBe("scheduled");
     expect(all("select * from match_decisions where match_id = ?", id)).toEqual([]);
     expect(await N.decideNoShow("o", 1, report, "reject", "", at("2026-11-30", 9))).toMatchObject({ ok: true });
-    await resolveDeadlines(at("2026-11-30", 9, 10), undefined, 25);
+    await resolveDeadlines(at("2026-11-30", 12, 10), undefined, 25);
     // An agreed slot: both active, unplayed (D103).
     expect(one("select status, outcome from matches where id = ?", id)).toEqual({ status: "final", outcome: JSON.stringify({ kind: "unplayed" }) });
   });

@@ -36,6 +36,8 @@ export type OverviewMatch = {
   active: Record<Side, boolean>;
   activity: string;
   stuck: StuckReason | null;
+  // Scheduled match whose agreed time has passed with no result yet (#454).
+  missingResult: boolean;
 };
 
 export type OverviewPhase = {
@@ -177,6 +179,7 @@ async function buildOverviewPhases(groupRows: readonly GroupPhaseRow[], now: Dat
       active,
       activity: activityLine(active, names),
       stuck,
+      missingResult: state.status === "scheduled" && result.state.status === "none" && state.slot.getTime() <= now.getTime(),
     });
   }
   return [...phases.values()].map(({ history, voided, ...p }) => ({

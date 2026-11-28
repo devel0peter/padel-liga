@@ -89,11 +89,15 @@ A részleteket lent találod.
 - Vitás esetben a szervező dönt.
 
 ## 5. Ha elmarad a meccs
-A határidő (a kör vége) lejártakor a rendszer automatikusan dönt:
+A meccseket a kör határidejéig (**vasárnap 23:59**) lehet lejátszani. A határidő előtt lejátszott meccsek eredményét még **hétfő 12:00-ig** lehet beírni, megerősíteni, illetve eddig lehet „Nem jöttek el” bejelentést tenni.
+
+**Hétfő 12:00-kor** a kör lezárul a játékosok számára, és a rendszer automatikusan lezárja a kört:
+- **Függőben lévő eredmény:** ha az egyik pár beírta az eredményt, de a másik még nem válaszolt, hétfő 12:00-kor magától elfogadjuk (akkor is, ha a 48 óra még nem telt le). A vitatott eredményekről a szervező dönt a következő kör közzététele előtt.
 - **Csak az egyik pár próbált egyeztetni:** ők nyernek, 6:0, 6:0 eredménnyel (a győri 1. körben 4:0, 4:0).
-- **Mindkét pár próbált, de nem jutottak megegyezésre:** a meccs elmarad, egyik pár sem kap pontot, és az Élő-pontok sem változnak. Ha az egyeztetés alapján egyértelmű, hogy az egyik pár akadályozta a meccset, a szervező a másik párnak ítélheti a győzelmet.
+- **Mindkét pár próbált, de nem jutottak megegyezésre (vagy volt megbeszélt időpont, de nem írtatok be eredményt 12:00-ig):** a meccs elmarad, egyik pár sem kap pontot, és az Élő-pontok sem változnak. Ha az egyeztetés alapján egyértelmű, hogy az egyik pár akadályozta a meccset, a szervező a másik párnak ítélheti a győzelmet.
 - **Egyik pár sem próbált egyeztetni:** mindkét pár vereséget kap, 0:6, 0:6 eredménnyel (a győri 1. körben 0:4, 0:4).
 - **Megbeszélt időpontban az egyik pár nem jelent meg:** a megjelent pár jelzi, a szervező megerősíti, és a megjelent pár nyer.
+- **Hétfő 12:00 után** játékos már nem tud eredményt beírni. Egyértelmű hiba esetén a szervező utólag javíthatja a meccs eredményét, de a már kihirdetett következő kör csoportbeosztását emiatt nem vágjuk újra.
 
 **Egyeztetésnek számít**, ha a meccs oldalán megnyomod az „SMS mindenkinek” vagy az „E-mail mindenkinek” gombot, ha időpontokat ajánlotok, vagy ha rögzítitek vagy megerősítitek a megbeszélt időpontot. Ha az időpont fix lett (megerősítve vagy magától), mindkét pár próbált egyeztetni.
 

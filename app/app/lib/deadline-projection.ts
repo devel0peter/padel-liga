@@ -34,7 +34,7 @@ export function projectionKind(d: DeadlineDecision): ProjectionKind {
 // Why the deadline leaves a counting match alone (a withdrawn pair's match
 // isn't listed at all).
 const LEFT_TEXT: Record<Exclude<DeadlineSkip, "final" | "withdrawn">, string> = {
-  result_pending: "az eredmény megerősítésre vár, 48 óra után magától elfogadjuk",
+  result_pending: "az eredmény megerősítésre vár, hétfő 12:00-kor (vagy 48 óra után) magától elfogadjuk",
   disputed: "vitatott eredmény, te döntesz róla",
   no_show: "meg nem jelenés bejelentése vár a döntésedre",
 };
@@ -102,5 +102,5 @@ export const PROJECTION_NOTE =
 
 /** The section's first line, with the round's current deadline (an extended one too). */
 export function projectionIntro(deadline: string): string {
-  return `Ezt döntené a rendszer a még le nem játszott meccsekről, ha a határidő (${deadline}) most lenne.`;
+  return `Ezt döntené a rendszer a még le nem játszott meccsekről a lezáráskor (hétfő 12:00, a határidő: ${deadline}), ha most lenne.`;
 }

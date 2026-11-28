@@ -265,3 +265,38 @@ describe("decisionErrors (#29)", () => {
     expect(decisionErrors({ kind: "played", score: { sets: [[6, 4], [6, 3]] } }, reason, SHORT_SETS)).toHaveLength(2);
   });
 });
+
+describe("Mon 12:00 result window and auto-accept at the run (#454)", () => {
+  const deadline = new Date("2026-11-29T22:59:00Z"); // Sun 23:59 Budapest
+  const runAt = new Date("2026-11-30T11:00:00Z"); // Mon 12:00 Budapest
+
+  it("auto-accepts a pending result recorded Mon 11:00 at Mon 12:00 even though 48h are not up", () => {
+    const state = resultState([{ kind: "result_recorded", side: "a", at: new Date("2026-11-30T10:00:00Z"), score: SPLIT }]);
+    expect(autoAcceptAt(state, deadline)).toEqual(runAt);
+    expect(autoAcceptDue(state, new Date("2026-11-30T10:59:00Z"), deadline)).toBe(false);
+    expect(autoAcceptDue(state, runAt, deadline)).toBe(true);
+  });
+
+  it("keeps the 48h auto-accept when recorded well before the deadline", () => {
+    const recorded = new Date("2026-11-20T10:00:00Z");
+    const state = resultState([{ kind: "result_recorded", side: "a", at: recorded, score: SPLIT }]);
+    expect(autoAcceptAt(state, deadline)).toEqual(new Date("2026-11-22T10:00:00Z"));
+  });
+
+  it("leaves a disputed result disputed at the 12:00 run", () => {
+    const state = resultState([
+      { kind: "result_recorded", side: "a", at: new Date("2026-11-30T09:00:00Z"), score: SPLIT },
+      { kind: "result_disputed", side: "b", at: new Date("2026-11-30T10:00:00Z"), score: { sets: [[4, 1], [4, 2]] } },
+    ]);
+    expect(autoAcceptAt(state, deadline)).toBeNull();
+    expect(autoAcceptDue(state, runAt, deadline)).toBe(false);
+  });
+
+  it("closes all player result actions once closed is true", () => {
+    const none = resultState([]);
+    const recorded = resultState([{ kind: "result_recorded", side: "a", at: new Date("2026-11-30T10:00:00Z"), score: SPLIT }]);
+    expect(resultActions(none, "a", true)).toEqual({ record: false, confirm: false, dispute: false });
+    expect(resultActions(recorded, "a", true)).toEqual({ record: false, confirm: false, dispute: false });
+    expect(resultActions(recorded, "b", true)).toEqual({ record: false, confirm: false, dispute: false });
+  });
+});

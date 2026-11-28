@@ -102,6 +102,8 @@ type View = {
   autoAcceptAt: Date | null;
   // The round's set format (D173, #396).
   setGames: SetGames;
+  // Between Sun 23:59 and Mon 12:00 (#454): results may still be entered for matches played before the deadline.
+  afterDeadline?: boolean;
 };
 
 // The result as it stands (D77): ours waiting, disputed or final. Nothing to do.
@@ -126,7 +128,7 @@ export function ResultStatus({ m }: { m: View }) {
       <p className="text-sm">
         <span className="font-semibold">Végeredmény:</span> {outcomeText(r.outcome, m.side, m.setGames)}
         {r.how === "auto_accepted"
-          ? " (48 óra után magától elfogadva)"
+          ? " (magától elfogadva)"
           : r.how === "organizer"
             ? " (a szervező döntése)"
             : r.how === "deadline"
@@ -208,6 +210,11 @@ export function RecordResult({
   return (
     <Form method="post" className="grid gap-3">
       <p className="text-sm text-muted-foreground">{resultHelp(m.setGames)}</p>
+      {m.afterDeadline && (
+        <p className="text-sm text-muted-foreground">
+          A határidő lejárt: csak a határidő előtt lejátszott meccs eredményét írd be (hétfő 12:00-ig).
+        </p>
+      )}
       <input type="hidden" name="intent" value="result-record" />
       <ScoreFields id="record" columns={["Ti", "Ők"]} />
       {children}

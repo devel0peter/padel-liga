@@ -73,8 +73,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     timeline.push({ when: formatDeadline(activeRound.deadline), text: `${activeRound.phase}. kör határideje.` });
     if (activeRound.phase < 4) {
       timeline.push({
-        when: "Határidő után ~10 perccel",
-        text: `A rendszer elkészíti a ${activeRound.phase + 1}. kör csoporttervezetét és értesít.`,
+        when: "Hétfő 12:00 után ~10 perccel",
+        text: `A rendszer lezárja a kört, elkészíti a ${activeRound.phase + 1}. kör csoporttervezetét és értesít.`,
       });
       timeline.push({
         when: "Utána",

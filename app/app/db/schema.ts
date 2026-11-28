@@ -75,6 +75,8 @@ export const emailMessages = sqliteTable(
         "match_digest",
         "match_tomorrow",
         "match_result_reminder",
+        "match_result_nudge_sun",
+        "match_result_nudge_mon",
         "match_result",
         "strike_warning",
         "season_start",
@@ -492,6 +494,8 @@ export const notifications = sqliteTable(
         "match_deadline_soon",
         "match_tomorrow",
         "match_result_reminder",
+        "match_result_nudge_sun",
+        "match_result_nudge_mon",
         "match_result",
         "match_result_confirmed",
         "match_decided",
@@ -1161,7 +1165,9 @@ export const matchReminders = sqliteTable(
     matchId: integer("match_id")
       .notNull()
       .references(() => matches.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["match_no_proposal", "match_week_end", "match_deadline_soon", "match_tomorrow", "match_result_reminder"] }).notNull(),
+    kind: text("kind", {
+      enum: ["match_no_proposal", "match_week_end", "match_deadline_soon", "match_tomorrow", "match_result_reminder", "match_result_nudge_sun", "match_result_nudge_mon"],
+    }).notNull(),
     slot: integer("slot").notNull().default(0),
     sentAt: integer("sent_at", { mode: "timestamp" }).notNull(),
   },

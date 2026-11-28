@@ -331,6 +331,41 @@ describe("generateRoundSwitchDraft and publishRoundSwitch (#35)", () => {
     addPair(9, { joinsPhase: 2 });
     expect(await R.publishRoundSwitch(1, 2, "o", AFTER)).toEqual({ ok: false, error: OUTDATED_DRAFT });
   });
+
+  it("includes each continuing player's own previous-round summary on emails and push, and omits it for new pairs (#452)", async () => {
+    addPair(9, { joinsPhase: 2 });
+    finishAll();
+    // Give p5a 1 live strike (partner p5b has 0); generateRoundSwitchDraft replays Elo for all phase 1 matches.
+    h.raw.prepare("insert into strikes (season_id, user_id, pair_id, source, at) values (1, 'p5a', 5, 'no_show', ?)").run(sec("2026-11-20T10:00:00Z"));
+    expect(await R.generateRoundSwitchDraft(1, 2, "o", AFTER)).toEqual({ ok: true });
+    expect(await R.publishRoundSwitch(1, 2, "o", AFTER)).toEqual({ ok: true });
+
+    const mailOf = (email: string) => h.mails.find((m) => m.toEmail === email)!.input;
+    // Pair 5 won group 2 (3/3) and promoted to group 1; p5a has 1 strike + real Elo gain, p5b has 0 strikes.
+    const p5aPrev = mailOf("p5a@x.hu").previousRound;
+    expect(p5aPrev).toMatchObject({
+      previousPhase: 1,
+      previousGroup: 2,
+      newGroup: 1,
+      place: 1,
+      matches: 3,
+      wins: 3,
+      setDiff: 6,
+      gameDiff: 18,
+      movement: "up",
+      strikes: 1,
+    });
+    expect(p5aPrev.elo.before).toBe(1400);
+    expect(p5aPrev.elo.after).toBeGreaterThan(1400);
+    expect(p5aPrev.elo.delta).toBeCloseTo(p5aPrev.elo.after - p5aPrev.elo.before, 1);
+    expect(mailOf("p5b@x.hu").previousRound?.strikes).toBe(0);
+    // Brand-new pair 9 has no previous round -> undefined.
+    expect(mailOf("p9a@x.hu").previousRound).toBeUndefined();
+    // Push/in-app notification for p5a starts with the short previous-round line; p9a does not.
+    const notifOf = (u: string) => all("select body from notifications where user_id = ? and kind = 'groups_published' order by id desc limit 1", u)[0].body as string;
+    expect(notifOf("p5a")).toMatch(/^A 2\. csoportban 1\. lettetek, feljutottatok az 1\. csoportba\.\n2\. kör/);
+    expect(notifOf("p9a")).toMatch(/^2\. kör/);
+  });
 });
 
 describe("draftRoundSwitches, the cron step (#35)", () => {

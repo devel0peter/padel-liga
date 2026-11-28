@@ -250,7 +250,7 @@ Every email goes out by itself as soon as it is made, within the daily limit; wh
 - A result was disputed, to the pair that recorded it: "Vitatják az eredményt", the organizer decides. In the app and by push only, no email, not a digest item; no names or score in the text (decision log, 2026-11-03, #178, D86).
 - The match is tomorrow (the evening before an accepted slot). In the app and by push only for now, no email (D83).
 - A 3rd (or further) strike: tells the player their count and that the organizer can decide whether they continue in the next round; no automatic removal (D190, #453). In the app and by push (D103a).
-- End of a phase, with your new group.
+- End of a phase, with your new group (`groups_published`, D191, #452): for round 2 and later of a season, the email starts with the player's own summary of the previous round (group and final place, matches won/played, set and game difference, promoted/stayed/relegated into the new group, Elo before → after with change, and the player's own live strike count only if > 0; never other pairs' names/results, partner's strikes or contact details), and the push/in-app body adds one short line with the place and movement (no names). Round 1 and players who didn't finish in a pair in the previous round (new pairs, newly joined partners) get the standard message unchanged.
 - End of a season: a recap per player (matches played and won, set and game difference, Elo at the start and end of the season, their group and division in each phase, a division or group win) with a "Nevezünk újra" button for the pair.
 
 **Szervezők and Admins** (in the app and by push, no email):

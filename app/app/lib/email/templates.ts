@@ -7,6 +7,7 @@ import { formatDeadline, formatShortDate, formatWeekdayDate } from "../format";
 import { formatRange } from "../slot-ranges";
 import { withArticle } from "../groups";
 import { PAIR_SECTION_PATH } from "../pairs";
+import { formatPreviousRoundEmail, type PreviousRoundSummary } from "../round-summary";
 import { SITE_NAME, SITE_URL } from "../site";
 
 export type Email = { subject: string; html: string; text: string };
@@ -312,6 +313,9 @@ export function groupsPublished(input: {
   // the rest week of a group of 3.
   weeks: { week: number; range: string; opponents: [string, string] | null }[];
   deadline: Date;
+  // Player's own summary of the previous round (round 2+, #452); omitted on
+  // round 1 or for a player who didn't play in the previous round.
+  previousRound?: PreviousRoundSummary;
 }): Email {
   const home = `${SITE_URL}/home`;
   const schedule = input.weeks
@@ -321,6 +325,7 @@ export function groupsPublished(input: {
     `Itt a csoportod: ${input.group}. csoport – ${SITE_NAME}`,
     [
       `Szia ${input.to}!`,
+      ...(input.previousRound ? [formatPreviousRoundEmail(input.previousRound)] : []),
       `Kész ${withArticle(input.phase)} kör csoportbeosztása (${input.season}, ${input.league}). ${input.partnerName} pároddal ${withArticle(input.group)} csoportban játszotok.`,
       `A meccseitek:\n${schedule}`,
       `Határidő: ${formatDeadline(input.deadline)}. Addig bármikor lejátszhatjátok a meccseket, de érdemes a kiírt héten.`,

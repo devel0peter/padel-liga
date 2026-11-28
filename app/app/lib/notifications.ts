@@ -13,6 +13,7 @@ import { walkoverScoreTo } from "./results";
 // "Az 1." / "A 2.": the article and number, starting a sentence.
 const capitalArticle = (n: number) => withArticle(n).replace(/^a/, "A");
 import { PAIR_SECTION_PATH } from "./pairs";
+import { formatPreviousRoundNotice, type PreviousRoundSummary } from "./round-summary";
 import { WAITING_START } from "./season-entries";
 
 // The kinds a user can switch off on the profile page. "test" (the profile's
@@ -347,17 +348,20 @@ export function pairWithdrawnMessage(
 }
 
 // The groups are published (#24): the group and the deadline. The opponents
-// are on the home page and in the email.
+// are on the home page and in the email. For round 2+ (#452), starts with a
+// short line on the previous round's place and movement (no names).
 export function groupsPublishedMessage(input: {
   league: string;
   season: string;
   phase: number;
   group: number;
   deadline: Date;
+  previousRound?: Pick<PreviousRoundSummary, "previousGroup" | "newGroup" | "place" | "movement">;
 }): Message {
+  const details = `${input.phase}. kör, ${input.season}, ${input.league}. Határidő: ${formatDeadline(input.deadline)}.`;
   return {
     title: `Itt a csoportod: ${input.group}. csoport`,
-    body: `${input.phase}. kör, ${input.season}, ${input.league}. Határidő: ${formatDeadline(input.deadline)}.`,
+    body: input.previousRound ? `${formatPreviousRoundNotice(input.previousRound)}\n${details}` : details,
     url: "/home",
   };
 }

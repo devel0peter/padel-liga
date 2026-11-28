@@ -236,6 +236,7 @@ export async function pairCandidates(league: { id: number }): Promise<PairCandid
     .where(
       and(
         isNotNull(users.consentAt),
+        eq(users.organizerOnly, false),
         memberOf(league.id, users.id),
         sql`not exists (select 1 from ${pairs} where ${pairs.leagueId} = ${league.id} and ${pairs.status} = 'active'
           and (${pairs.playerA} = ${users.id} or ${pairs.playerB} = ${users.id}))`,
@@ -257,7 +258,7 @@ async function newPairRefusal(leagueId: number, a: string, b: string, free = [a,
       .from(users)
       // Registered, and the league's players (D128): a forged id must not make an
       // outsider a member of the league through the pair (#331 review).
-      .where(and(inArray(users.id, [a, b]), isNotNull(users.consentAt), memberOf(leagueId, users.id))),
+      .where(and(inArray(users.id, [a, b]), isNotNull(users.consentAt), eq(users.organizerOnly, false), memberOf(leagueId, users.id))),
     db.select({ id: pairs.id }).from(pairs).where(activePairWith(leagueId, free)).limit(1),
   ]);
   const refusal = checkNewPair({ a, b, registered: registered.length === 2, paired: paired.length > 0 });

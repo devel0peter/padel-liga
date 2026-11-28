@@ -43,6 +43,7 @@ export async function leagueBroadcastAudience(
         and(
           isNotNull(users.consentAt),
           isNull(users.deletedAt),
+          eq(users.organizerOnly, false),
           memberOf(leagueId, users.id),
           userIds && userIds.length > 0 ? inArray(users.id, [...userIds]) : undefined,
         ),

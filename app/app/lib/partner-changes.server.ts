@@ -165,7 +165,7 @@ async function ownPair(userId: string, leagueId: number, seasonId: number): Prom
 // active pair there and not the new partner of another final change: who
 // can be named, and who can still accept.
 function freePlayer(leagueId: number, userId: string, exceptChange?: number) {
-  return sql`exists (select 1 from ${users} u where u.id = ${userId} and u.consent_at is not null and u.deleted_at is null and u.level is not null
+  return sql`exists (select 1 from ${users} u where u.id = ${userId} and u.consent_at is not null and u.deleted_at is null and u.level is not null and u.organizer_only = 0
     and (exists (select 1 from league_members lm where lm.league_id = ${leagueId} and lm.user_id = u.id)
       or exists (select 1 from pairs mp where mp.league_id = ${leagueId} and (mp.player_a = u.id or mp.player_b = u.id))))
     and not ${activePairWith(leagueId, [userId])}
@@ -188,6 +188,7 @@ export async function partnerCandidates(leagueId: number, except: readonly strin
         isNotNull(users.consentAt),
         isNull(users.deletedAt),
         isNotNull(users.level),
+        eq(users.organizerOnly, false),
         sql`(exists (select 1 from league_members lm where lm.league_id = ${leagueId} and lm.user_id = ${users.id})
           or exists (select 1 from pairs mp where mp.league_id = ${leagueId} and (mp.player_a = ${users.id} or mp.player_b = ${users.id})))`,
         sql`not exists (select 1 from ${pairs} p where p.league_id = ${leagueId} and p.status = 'active' and (p.player_a = ${users.id} or p.player_b = ${users.id}))`,

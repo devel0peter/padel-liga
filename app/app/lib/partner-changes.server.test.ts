@@ -107,6 +107,13 @@ describe("starting, withdrawing and declining (#402 req 1-3)", () => {
       { id: "q", name: "Játékos Q" },
       { id: "r", name: "Játékos R" },
     ]);
+    h.raw.exec(`update users set organizer_only = 1 where id = 'q'`);
+    expect(await P.partnerCandidates(1, ["a1", "b1"])).toEqual([
+      { id: "o", name: "Játékos O" },
+      { id: "r", name: "Játékos R" },
+    ]);
+    expect(await P.startPartnerChange({ id: "a1" }, 1, "q", DURING)).toEqual({ ok: false, error: PARTNER_CHANGE_REFUSALS.partner });
+    h.raw.exec(`update users set organizer_only = 0 where id = 'q'`);
   });
 
   it("not after the starter's own \"Nem folytatom\" (#395), which would end it at the switch; the partner's opt-out doesn't stop it (review L3)", async () => {

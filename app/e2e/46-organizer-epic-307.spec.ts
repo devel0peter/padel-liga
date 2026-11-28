@@ -58,3 +58,32 @@ test("46. organizer Epic #307 hub pages load cleanly with no email leaks", async
 
   await context.close();
 });
+
+test("46b. organizer-only switch hides the account from Várakozók and restores it when off (#450)", async ({ browser }) => {
+  const { context, page } = await as(browser, ORGANIZER.email);
+
+  // Organizer is a league member without a pair, so they appear on Várakozók initially.
+  await visit(page, "/admin/leagues/minta/players?tab=waiting");
+  await expect(content(page)).toContainText(ORGANIZER.name);
+
+  // Switch "Csak szervezőként használom" on in Profil → Beállításaim.
+  await visit(page, "/profile?tab=settings");
+  const toggle = content(page).getByRole("switch", { name: "Csak szervezőként használom" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+
+  // Gone from Várakozók while organizer-only is on.
+  await visit(page, "/admin/leagues/minta/players?tab=waiting");
+  await expect(content(page)).not.toContainText(ORGANIZER.name);
+
+  // Switch it back off and verify they return.
+  await visit(page, "/profile?tab=settings");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+
+  await visit(page, "/admin/leagues/minta/players?tab=waiting");
+  await expect(content(page)).toContainText(ORGANIZER.name);
+
+  await context.close();
+});

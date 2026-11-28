@@ -133,4 +133,33 @@ describe("organizer hub server modules (#378, #380, #381, #387, #389, #391, #401
     expect(movar.visible).toBe(true);
     expect(movar.missingRequired).toBeGreaterThan(0);
   });
+
+  it("leaves organizer-only accounts out of waiting list, player rows and broadcast audience, and restores them when off (#450)", async () => {
+    const { leaguePlayerRows } = await import("~/lib/league-players.server");
+    const now = new Date("2026-11-15T12:00:00Z");
+
+    // Before: s1 (seeking single) and pair 2 (u3+u4, next round) are visible.
+    expect((await Waiting.leagueWaitingList(1, now)).seekingSingles.map((s) => s.id)).toContain("s1");
+    expect((await Waiting.leagueWaitingList(1, now)).nextRoundPairs.map((p) => p.pairId)).toContain(2);
+    expect((await leaguePlayerRows({ id: 1 }, now)).map((p) => p.id)).toContain("s1");
+    expect((await Broadcast.leagueBroadcastAudience(1)).map((p) => p.id)).toContain("s1");
+
+    // Switch organizer_only on for s1 (single) and u3 (in pair 2).
+    h.raw!.exec(`update users set organizer_only = 1 where id in ('s1', 'u3')`);
+
+    const wlOff = await Waiting.leagueWaitingList(1, now);
+    expect(wlOff.seekingSingles.map((s) => s.id)).not.toContain("s1");
+    expect(wlOff.otherSingles.map((s) => s.id)).not.toContain("s1");
+    expect(wlOff.nextRoundPairs.map((p) => p.pairId)).not.toContain(2);
+    expect((await leaguePlayerRows({ id: 1 }, now)).map((p) => p.id)).not.toContain("s1");
+    expect((await Broadcast.leagueBroadcastAudience(1)).map((p) => p.id)).not.toContain("s1");
+
+    // Switch organizer_only off: membership kept, back everywhere.
+    h.raw!.exec(`update users set organizer_only = 0 where id in ('s1', 'u3')`);
+
+    const wlBack = await Waiting.leagueWaitingList(1, now);
+    expect(wlBack.seekingSingles.map((s) => s.id)).toContain("s1");
+    expect(wlBack.nextRoundPairs.map((p) => p.pairId)).toContain(2);
+    expect((await leaguePlayerRows({ id: 1 }, now)).map((p) => p.id)).toContain("s1");
+  });
 });

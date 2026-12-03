@@ -13,6 +13,7 @@ import { walkoverScoreTo } from "./results";
 // "Az 1." / "A 2.": the article and number, starting a sentence.
 const capitalArticle = (n: number) => withArticle(n).replace(/^a/, "A");
 import { PAIR_SECTION_PATH } from "./pairs";
+import { formatPreviousRoundNotice, type PreviousRoundSummary } from "./round-summary";
 import { WAITING_START } from "./season-entries";
 
 // The kinds a user can switch off on the profile page. "test" (the profile's
@@ -60,6 +61,11 @@ export type PlayerKind =
   | "match_week_end"
   | "match_deadline_soon"
   | "match_tomorrow"
+  // Result reminder (#430) and Sunday 18:00 / Monday 08:00 nudges (#454):
+  // in-app, push (Emlékeztetők) and standalone email.
+  | "match_result_reminder"
+  | "match_result_nudge_sun"
+  | "match_result_nudge_mon"
   // Results (#28): waiting for confirmation is instant (also by email); a
   // confirmed or auto-accepted result and an organizer's decision (#29) are
   // digest items.
@@ -115,7 +121,7 @@ export const PUSH_TOPICS = {
   },
   reminders: {
     label: "Emlékeztetők",
-    description: "Ha még nincs időpont-ajánlat, véget ér a hét, közeleg a határidő, vagy holnap meccsetek van.",
+    description: "Ha még nincs időpont-ajánlat, véget ér a hét, közeleg a határidő, holnap meccsetek van, vagy még hiányzik az eredmény.",
   },
   results: {
     label: "Eredmények",
@@ -145,6 +151,9 @@ export const KIND_TOPIC: Readonly<Record<PlayerKind, PushTopic>> = {
   match_week_end: "reminders",
   match_deadline_soon: "reminders",
   match_tomorrow: "reminders",
+  match_result_reminder: "reminders",
+  match_result_nudge_sun: "reminders",
+  match_result_nudge_mon: "reminders",
   match_result: "results",
   match_result_confirmed: "results",
   match_decided: "results",
@@ -339,17 +348,20 @@ export function pairWithdrawnMessage(
 }
 
 // The groups are published (#24): the group and the deadline. The opponents
-// are on the home page and in the email.
+// are on the home page and in the email. For round 2+ (#452), starts with a
+// short line on the previous round's place and movement (no names).
 export function groupsPublishedMessage(input: {
   league: string;
   season: string;
   phase: number;
   group: number;
   deadline: Date;
+  previousRound?: Pick<PreviousRoundSummary, "previousGroup" | "newGroup" | "place" | "movement">;
 }): Message {
+  const details = `${input.phase}. kör, ${input.season}, ${input.league}. Határidő: ${formatDeadline(input.deadline)}.`;
   return {
     title: `Itt a csoportod: ${input.group}. csoport`,
-    body: `${input.phase}. kör, ${input.season}, ${input.league}. Határidő: ${formatDeadline(input.deadline)}.`,
+    body: input.previousRound ? `${formatPreviousRoundNotice(input.previousRound)}\n${details}` : details,
     url: "/home",
   };
 }
@@ -637,27 +649,26 @@ export function matchResolvedMessage(input: { matchId: number; outcome: string }
   };
 }
 
-// A strike (#294, spec 8 and 13), with the season's count. `leaving`: a
-// player of the pair has 3 (maybe the partner, after a partner change), so
-// the pair leaves at the end of the phase. No names: a lock screen is not a
-// private place.
+// A strike (#294, #453, spec 8 and 13), with the season's count. No automatic
+// removal on 3rd strike: strikes stay visible with reasons for the organizer,
+// who may remove persistently inactive pairs from the next round. No names.
 export function strikeMessage(input: { count: number; leaving: boolean; source: "deadline" | "no_show"; matchId: number | null }): Message {
   const why =
     input.source === "no_show"
       ? "Nem jelentetek meg egy lefixált meccsen."
       : "A határidőig nem próbáltatok egyeztetni a meccsre (vagy 24 órán belül lemondtátok, és nem pótoltátok).";
   const url = input.matchId ? matchUrl(input.matchId) : "/home";
-  const out = "A párod és te a kör végén kikerültök a ligából; a kör eredményei maradnak. A következő szezonban újra nevezhettek.";
-  if (input.count >= 3) return { title: `${input.count}. fekete pont: a kör végén kikerültök`, body: `${why} ${out}`, url };
-  if (input.leaving)
+  const info =
+    "A fekete pontokat indoklással látja a szervező, aki tartós inaktivitás esetén kiveheti a párotokat a következő körből (később újra nevezhettek). Ha betegség vagy pályalemondás miatt kaptad, szólj a szervezőnek.";
+  if (input.count >= 3)
     return {
-      title: "Fekete pontot kaptál: a kör végén kikerültök",
-      body: `${why} Ebben a szezonban ${input.count} fekete pontod van, a párodnak már 3. ${out}`,
+      title: `${input.count}. fekete pont`,
+      body: `${why} Ebben a szezonban már ${input.count} fekete pontod van. ${info}`,
       url,
     };
   return {
     title: input.count === 2 ? "2. fekete pont: figyelmeztetés" : "Fekete pontot kaptál",
-    body: `${why} Ebben a szezonban ${input.count} fekete pontod van; a 3.-nál a párod és te a kör végén kikerültök. Ha betegség vagy pályalemondás miatt kaptad, szólj a szervezőnek.`,
+    body: `${why} Ebben a szezonban ${input.count} fekete pontod van. ${info}`,
     url,
   };
 }
@@ -734,6 +745,9 @@ const TONES: Record<string, NoticeTone> = {
   match_agreed_time: "warning",
   match_deadline_soon: "warning",
   match_no_proposal: "warning",
+  match_result_reminder: "warning",
+  match_result_nudge_sun: "warning",
+  match_result_nudge_mon: "warning",
   partner_change_waiting: "warning",
   round_draft_ready: "warning",
   new_signup: "info",

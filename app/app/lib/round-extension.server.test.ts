@@ -138,11 +138,11 @@ describe("extending the running round (#356)", () => {
 
   it("the deadline resolution waits for the new deadline", async () => {
     await X.extendRunningRound(ORG, 1, 1, "2026-12-06", NOW);
-    // The Monday after the old deadline, from 06:00: nothing.
-    expect(await resolveDeadlines(at("2026-11-30", 7))).toEqual({ resolved: 0, left: false });
+    // The Monday after the old deadline, from 12:00: nothing.
+    expect(await resolveDeadlines(at("2026-11-30", 12))).toEqual({ resolved: 0, left: false });
     expect(one("select count(*) as n from matches where status = 'final'").n).toBe(0);
     // The Monday after the new one: the unplayed matches are settled.
-    expect((await resolveDeadlines(at("2026-12-07", 7))).resolved).toBeGreaterThan(0);
+    expect((await resolveDeadlines(at("2026-12-07", 12))).resolved).toBeGreaterThan(0);
   });
 
   it("the '3 days before the deadline' reminder comes again for an unplayed match", async () => {

@@ -235,4 +235,19 @@ describe("Párkereső (#398, D177)", () => {
       ["Béla", 1235, "3 napja keres"],
     ]);
   });
+
+  it("leaves organizer-only accounts out of leagueSeekers and partnerFinder (#450)", async () => {
+    await S.setPartnerSearch(user("a"), 1, true, [GYOR]);
+    await S.setPartnerSearch(user("b"), 1, true, [GYOR]);
+    expect(await ids()).toContain("b");
+    expect(await names("a")).toContain("Béla");
+
+    h.raw.exec(`update users set organizer_only = 1 where id = 'b'`);
+    expect(await ids()).not.toContain("b");
+    expect(await names("a")).not.toContain("Béla");
+
+    h.raw.exec(`update users set organizer_only = 0 where id = 'b'`);
+    expect(await ids()).toContain("b");
+    expect(await names("a")).toContain("Béla");
+  });
 });

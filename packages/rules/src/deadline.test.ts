@@ -9,6 +9,8 @@ import {
   resolutionCutoff,
   resolutionDue,
   resolveAtDeadline,
+  resultWindowClosed,
+  resultWindowOpen,
 } from "./deadline";
 import { SETS_TO_SIX, SHORT_SETS } from "./results";
 import type { SchedulingEvent } from "./scheduling";
@@ -26,26 +28,40 @@ const counter = (side: "a" | "b", when: Date, ranges = RANGES): SchedulingEvent 
 const accepted = (side: "a" | "b", when: Date, slot: Date): SchedulingEvent => ({ kind: "accepted", side, at: when, slot });
 const cancelled = (side: "a" | "b", when: Date, slot: Date): SchedulingEvent => ({ kind: "cancelled", side, at: when, slot });
 
-describe("resolutionDue (D103)", () => {
-  it("is the Monday 06:00 Budapest after a Sunday 23:59 deadline", () => {
-    expect(resolutionDue(DEADLINE)).toEqual(at("2026-11-30", 6));
+describe("resolutionDue (D103, #454)", () => {
+  it("is the Monday 12:00 Budapest after a Sunday 23:59 deadline", () => {
+    expect(resolutionDue(DEADLINE)).toEqual(at("2026-11-30", 12));
   });
 
-  it("works across a clock change (summer time)", () => {
-    expect(resolutionDue(at("2027-03-28", 23, 59))).toEqual(at("2027-03-29", 6));
+  it("works across a clock change (summer and winter DST weekends)", () => {
+    expect(resolutionDue(at("2027-03-28", 23, 59))).toEqual(at("2027-03-29", 12));
+    expect(resolutionDue(at("2026-10-25", 23, 59))).toEqual(at("2026-10-26", 12));
   });
 
-  it("a deadline before 06:00 is resolved at 06:00 the same day", () => {
-    expect(resolutionDue(at("2026-11-30", 2))).toEqual(at("2026-11-30", 6));
+  it("moves the same way for an extended deadline", () => {
+    expect(resolutionDue(at("2026-12-06", 23, 59))).toEqual(at("2026-12-07", 12));
+  });
+
+  it("a deadline before 12:00 is resolved at 12:00 the same day", () => {
+    expect(resolutionDue(at("2026-11-30", 2))).toEqual(at("2026-11-30", 12));
+  });
+
+  it("resultWindowOpen / resultWindowClosed boundary at 11:59 vs 12:00 / 12:01", () => {
+    expect(resultWindowOpen(DEADLINE, at("2026-11-30", 11, 59))).toBe(true);
+    expect(resultWindowClosed(DEADLINE, at("2026-11-30", 11, 59))).toBe(false);
+    expect(resultWindowOpen(DEADLINE, at("2026-11-30", 12, 0))).toBe(false);
+    expect(resultWindowClosed(DEADLINE, at("2026-11-30", 12, 0))).toBe(true);
+    expect(resultWindowOpen(DEADLINE, at("2026-11-30", 12, 1))).toBe(false);
+    expect(resultWindowClosed(DEADLINE, at("2026-11-30", 12, 1))).toBe(true);
   });
 
   it("resolutionCutoff: a deadline before it is due, at any time of the day", () => {
-    for (const now of [at("2026-11-30", 5, 59), at("2026-11-30", 6), at("2026-11-30", 12), at("2026-12-01", 3)]) {
+    for (const now of [at("2026-11-30", 11, 59), at("2026-11-30", 12), at("2026-11-30", 18), at("2026-12-01", 3)]) {
       const due = resolutionDue(DEADLINE).getTime() <= now.getTime();
       expect(DEADLINE.getTime() < resolutionCutoff(now).getTime()).toBe(due);
     }
-    expect(resolutionCutoff(at("2026-11-30", 5, 59))).toEqual(at("2026-11-29", 6));
-    expect(resolutionCutoff(at("2026-11-30", 6))).toEqual(at("2026-11-30", 6));
+    expect(resolutionCutoff(at("2026-11-30", 11, 59))).toEqual(at("2026-11-29", 12));
+    expect(resolutionCutoff(at("2026-11-30", 12))).toEqual(at("2026-11-30", 12));
   });
 });
 
@@ -291,28 +307,31 @@ describe("projectDeadline (#362): outcomes and strikes if the deadline came now"
     expect(p.leaving).toEqual([]);
   });
 
-  it("strikes belong to the player: the player at 2 reaches 3 and the pair would leave, the partner at 0 reaches 1", () => {
+  it("strikes belong to the player: the player at 2 reaches 3 and the pair stays (no auto-leave, #453), the partner at 0 reaches 1", () => {
     const p = projectDeadline([m(1, 1, 2, { events: [proposal("a")] })], PAIRS, new Map([["2a", 2]]));
     expect(p.strikes.get("2a")).toEqual({ now: 2, after: 3 });
     expect(p.strikes.get("2b")).toEqual({ now: 0, after: 1 });
     expect(p.warned).toEqual([]);
-    expect(p.leaving).toEqual([2]);
+    expect(p.leaving).toEqual([]);
   });
 
-  it("two projected inactive matches count in match order: the warning at 2, then 3 and leaving", () => {
+  it("two projected inactive matches count in match order: both players reaching 2 are warned, no auto-leave (#453)", () => {
     const p = projectDeadline([m(2, 2, 3), m(1, 1, 2, { events: [proposal("a")] })], PAIRS, new Map([["2a", 1]]));
     expect(p.strikes.get("2a")).toEqual({ now: 1, after: 3 });
     expect(p.strikes.get("3a")).toEqual({ now: 0, after: 1 });
-    // Match 1 first: 2a reaches 2 (the warning), then match 2 brings 2a to 3.
-    expect(p.warned).toEqual([{ pairId: 2, userId: "2a" }]);
-    expect(p.leaving).toEqual([2]);
+    // Match 1 first: 2a reaches 2 (the warning), then match 2 brings 2a to 3 and 2b to 2 (warning).
+    expect(p.warned).toEqual([
+      { pairId: 2, userId: "2a" },
+      { pairId: 2, userId: "2b" },
+    ]);
+    expect(p.leaving).toEqual([]);
   });
 
-  it("a pair already at 3 is on the leaving list; a withdrawn pair's match gives no strike", () => {
+  it("a pair already at 3 does not auto-leave (#453); a withdrawn pair's match gives no strike", () => {
     const p = projectDeadline([m(1, 1, 4, { withdrawn: true })], PAIRS, new Map([["3b", 3]]));
     expect(p.decisions.get(1)).toEqual({ kind: "leave", reason: "withdrawn" });
     expect(p.strikes.get("1a")!.after).toBe(0);
-    expect(p.leaving).toEqual([3]);
+    expect(p.leaving).toEqual([]);
   });
 
   it("only the given pairs' own players are counted: anyone else (a substitute) never gets a strike", () => {

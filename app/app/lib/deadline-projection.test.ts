@@ -21,7 +21,7 @@ describe("the deadline projection's wording (#362)", () => {
     expect(projectionLine(resolve({ kind: "walkover", winner: "b" }), NAMES, SHORT_SETS)).toBe("Ha most lenne a határidő: Játék nélküli győzelem: Tóth–Szabó (4:0, 4:0)");
     expect(projectionLine(resolve({ kind: "both-inactive" }), NAMES, SHORT_SETS)).toBe("Ha most lenne a határidő: Mindkét pár vereséget kap (0:4, 0:4)");
     expect(projectionLine(resolve({ kind: "unplayed" }), NAMES, SHORT_SETS)).toBe("Ha most lenne a határidő: Elmaradt: nem számít bele a tabellába");
-    expect(projectionLine(leave("result_pending"), NAMES, SHORT_SETS)).toBe("Nem dönt róla a határidő: az eredmény megerősítésre vár, 48 óra után magától elfogadjuk");
+    expect(projectionLine(leave("result_pending"), NAMES, SHORT_SETS)).toBe("Nem dönt róla a határidő: az eredmény megerősítésre vár, hétfő 12:00-kor (vagy 48 óra után) magától elfogadjuk");
     expect(projectionLine(leave("disputed"), NAMES, SHORT_SETS)).toBe("Nem dönt róla a határidő: vitatott eredmény, te döntesz róla");
     expect(projectionLine(leave("final"), NAMES, SHORT_SETS)).toBeNull();
   });
@@ -43,7 +43,7 @@ describe("the deadline projection's wording (#362)", () => {
 
   it("names the round's deadline", () => {
     expect(projectionIntro("nov. 29., vasárnap 23:59")).toBe(
-      "Ezt döntené a rendszer a még le nem játszott meccsekről, ha a határidő (nov. 29., vasárnap 23:59) most lenne.",
+      "Ezt döntené a rendszer a még le nem játszott meccsekről a lezáráskor (hétfő 12:00, a határidő: nov. 29., vasárnap 23:59), ha most lenne.",
     );
   });
 

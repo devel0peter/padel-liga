@@ -153,14 +153,11 @@ export async function action({ request }: Route.ActionArgs): Promise<MyLeaguesAc
 // The player's strikes in the season (#294, spec 8): the count, what the 3rd
 // means (or that the pair leaves: a player of it has 3, maybe the partner),
 // and that the organizer can cancel one.
-function StrikeLine({ count, leaving }: { count: number; leaving: boolean }) {
+function StrikeLine({ count }: { count: number; leaving: boolean }) {
   return (
     <p role="status" className="m-0 rounded-2xl bg-danger-tint p-4 text-sm">
       <span className="font-bold text-danger">Fekete pontjaid ebben a szezonban: {count}.</span>{" "}
-      {leaving
-        ? "A pároddal a kör végén kikerültök a ligából; a következő szezonban újra nevezhettek."
-        : "A harmadiknál a pároddal a kör végén kikerültök a ligából."}{" "}
-      Ha betegség vagy pályalemondás miatt kaptad, szólj a szervezőnek.{" "}
+      A fekete pontokat indoklással látja a szervező, aki tartós inaktivitás esetén kiveheti a párotokat a következő körből (később újra nevezhettek). Ha betegség vagy pályalemondás miatt kaptad, szólj a szervezőnek.{" "}
       <Link to="/rules#section-5" className="underline">
         Szabályzat
       </Link>

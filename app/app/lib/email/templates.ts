@@ -7,6 +7,7 @@ import { formatDeadline, formatShortDate, formatWeekdayDate } from "../format";
 import { formatRange } from "../slot-ranges";
 import { withArticle } from "../groups";
 import { PAIR_SECTION_PATH } from "../pairs";
+import { formatPreviousRoundEmail, type PreviousRoundSummary } from "../round-summary";
 import { SITE_NAME, SITE_URL } from "../site";
 
 export type Email = { subject: string; html: string; text: string };
@@ -124,9 +125,10 @@ export function pairCreated(input: {
   );
 }
 
-// A player's 2nd strike (#294, spec 8 and 13): the warning. Says what a 3rd
-// one means and that the organizer can cancel a strike with a reason. No
-// other player is named.
+// A player's 2nd strike (#294, #453, spec 8 and 13): the warning. Says that
+// strikes are logged with reasons for the organizer (who may remove persistently
+// inactive pairs from the next round) and that the organizer can cancel a strike
+// with a reason. No other player is named.
 export function strikeWarning(input: { to: string; league: string; season: string }): Email {
   const home = `${SITE_URL}/home`;
   return buildPlain(
@@ -134,7 +136,7 @@ export function strikeWarning(input: { to: string; league: string; season: strin
     [
       `Szia ${input.to}!`,
       `Megkaptad a 2. fekete pontodat ebben a szezonban (${input.season}, ${input.league}). Fekete pont jár, ha a határidőig nem próbáltatok egyeztetni, ha 24 órán belül lemondtátok az időpontot és nem pótoltátok, vagy ha nem jelentetek meg.`,
-      `Ha lesz egy 3., a párod és te a kör végén kikerültök a ligából. A következő szezonban újra nevezhettek, akkor a fekete pontok is nullázódnak.`,
+      `A fekete pontokat indoklással látja a szervező. Tartós inaktivitás esetén a szervező kiveheti a párotokat a következő körből (egy későbbi körre újra nevezhettek).`,
       `Ha betegség vagy a pálya lemondása miatt kaptad, írj a szervezőnek: indokkal törölheti.`,
       home,
       SIGNATURE,
@@ -311,6 +313,9 @@ export function groupsPublished(input: {
   // the rest week of a group of 3.
   weeks: { week: number; range: string; opponents: [string, string] | null }[];
   deadline: Date;
+  // Player's own summary of the previous round (round 2+, #452); omitted on
+  // round 1 or for a player who didn't play in the previous round.
+  previousRound?: PreviousRoundSummary;
 }): Email {
   const home = `${SITE_URL}/home`;
   const schedule = input.weeks
@@ -320,6 +325,7 @@ export function groupsPublished(input: {
     `Itt a csoportod: ${input.group}. csoport – ${SITE_NAME}`,
     [
       `Szia ${input.to}!`,
+      ...(input.previousRound ? [formatPreviousRoundEmail(input.previousRound)] : []),
       `Kész ${withArticle(input.phase)} kör csoportbeosztása (${input.season}, ${input.league}). ${input.partnerName} pároddal ${withArticle(input.group)} csoportban játszotok.`,
       `A meccseitek:\n${schedule}`,
       `Határidő: ${formatDeadline(input.deadline)}. Addig bármikor lejátszhatjátok a meccseket, de érdemes a kiírt héten.`,
@@ -526,6 +532,49 @@ export function matchTomorrow(input: { to: string; opponents: string; matchId: n
     ],
     [link],
     matchFooter(),
+  );
+}
+
+// One reminder to enter the result on the 2nd Budapest morning after the
+// match's agreed time passed without one (#430). Names nobody else and shows
+// no other player's email or phone. Includes an unsubscribe link.
+export function matchResultReminder(input: { to: string; matchId: number }, unsubscribeUrl: string): Email {
+  const link = `${SITE_URL}/matches/${input.matchId}`;
+  return buildPlain(
+    `Megvolt a meccsetek? – ${SITE_NAME}`,
+    [
+      input.to ? `Szia ${input.to}!` : "Szia!",
+      "Megvolt a meccsetek? Írjátok be az eredményt a meccs oldalán.",
+      "A meccs oldala:",
+      link,
+      SIGNATURE,
+    ],
+    [link],
+    footer(
+      `Azért kaptad ezt a levelet, mert a pároddal játszol a ${SITE_URL.replace("https://", "")} ligájában. Az értesítéseket a profilodban állíthatod be.`,
+      unsubscribeUrl,
+    ),
+  );
+}
+
+// Sunday 18:00 and Monday 08:00 nudges for scheduled matches still without a
+// result (#454). Names nobody else; includes an unsubscribe link.
+export function matchResultNudge(input: { to: string; matchId: number; kind: "sun" | "mon" }, unsubscribeUrl: string): Email {
+  const link = `${SITE_URL}/matches/${input.matchId}`;
+  const subject =
+    input.kind === "sun" ? `Írjátok be az eredményt – ${SITE_NAME}` : `12:00-ig írjátok be az eredményt – ${SITE_NAME}`;
+  const body =
+    input.kind === "sun"
+      ? "Ma éjfélig játszhattok, az eredményt holnap 12:00-ig írjátok be."
+      : "12:00-ig írjátok be az eredményt, utána a meccs elmaradtnak számít.";
+  return buildPlain(
+    subject,
+    [input.to ? `Szia ${input.to}!` : "Szia!", body, "A meccs oldala:", link, SIGNATURE],
+    [link],
+    footer(
+      `Azért kaptad ezt a levelet, mert a pároddal játszol a ${SITE_URL.replace("https://", "")} ligájában. Az értesítéseket a profilodban állíthatod be.`,
+      unsubscribeUrl,
+    ),
   );
 }
 

@@ -9,7 +9,9 @@ import {
   mergeRanges,
   proposalErrors,
   proposalKind,
+  resolutionCutoff,
   resultActions,
+  resultWindowClosed,
   SCHEDULING_EVENT_KINDS,
   schedulingActions,
   schedulingState,
@@ -33,7 +35,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 
 import { db } from "~/db/client.server";
 import { rowSelect } from "~/db/insert-select";
-import { clubs, groupPairs, groups, leagues, matchEvents, matches, pairs, seasonPhases, seasons, users } from "~/db/schema";
+import { clubs, groupPairs, groups, leagues, matchEvents, matches, noShowReports, pairs, seasonPhases, seasons, users } from "~/db/schema";
 import { queueMatchEmails } from "~/lib/email/outbox.server";
 import { slotErrorText, storedRanges, toStoredRanges, type StoredSlots } from "~/lib/slot-ranges";
 import {
@@ -481,6 +483,8 @@ export type RunningMatch = {
   state: SchedulingState;
   kinds: SchedulingEventKind[];
   venue: string | null;
+  // A "Nem jöttek el" report is waiting for the organizer (#430).
+  openNoShow: boolean;
   // Pair a's and pair b's players (emails go only to the outbox).
   pairs: { a: [Person, Person]; b: [Person, Person] };
 };
@@ -494,10 +498,12 @@ function chunked<T>(list: readonly T[]): T[][] {
 }
 
 /**
- * Every match of a published group whose phase deadline hasn't passed, with
- * its state, its log's kinds, the venue and both pairs' players, for the
- * reminders (#31). A withdrawn pair's matches (#34) are left out. A few queries for the whole league: the matches, then the
- * players and the logs in chunks of 90 ids (D1: 100 bound parameters).
+ * Every match of a published group whose phase deadline resolution hasn't run
+ * yet, with its state, its log's kinds, the venue, whether a no-show report is
+ * open, and both pairs' players, for the reminders (#31, #430). A withdrawn
+ * pair's matches (#34) are left out. A few queries for the whole league: the
+ * matches, then the players and the logs in chunks of 90 ids (D1: 100 bound
+ * parameters).
  */
 export async function runningMatches(now = new Date()): Promise<RunningMatch[]> {
   const rows = await db
@@ -505,7 +511,7 @@ export async function runningMatches(now = new Date()): Promise<RunningMatch[]> 
     .from(matches)
     .innerJoin(groups, eq(groups.id, matches.groupId))
     .innerJoin(seasonPhases, and(eq(seasonPhases.seasonId, groups.seasonId), eq(seasonPhases.number, groups.phase)))
-    .where(and(isNotNull(groups.publishedAt), gte(matches.deadline, now)))
+    .where(and(isNotNull(groups.publishedAt), gte(matches.deadline, resolutionCutoff(now))))
     .orderBy(asc(matches.id));
   if (rows.length === 0) return [];
   const members = new Map<number, PairPlayers[]>();
@@ -516,7 +522,17 @@ export async function runningMatches(now = new Date()): Promise<RunningMatch[]> 
   const states = new Map(
     rows.map(({ match: m }) => [m.id, schedulingState((events.get(m.id) ?? []).map((e) => toSchedulingEvent(e, m.pairA)), now)]),
   );
-  const venues = await clubNames([...states.values()].map((s) => (s.status === "scheduled" ? s.clubId : null)));
+  const hasScheduled = [...states.values()].some((s) => s.status === "scheduled");
+  const [venues, openNoShows] = await Promise.all([
+    clubNames([...states.values()].map((s) => (s.status === "scheduled" ? s.clubId : null))),
+    hasScheduled
+      ? db
+          .selectDistinct({ matchId: noShowReports.matchId })
+          .from(noShowReports)
+          .where(eq(noShowReports.status, "open"))
+          .then((list) => new Set(list.map((r) => r.matchId)))
+      : Promise.resolve(new Set<number>()),
+  ]);
   return rows.flatMap(({ match: m, phaseStartsAt }) => {
     const pairsOf = members.get(m.groupId) ?? [];
     const a = pairsOf.find((p) => p.pairId === m.pairA);
@@ -533,6 +549,7 @@ export async function runningMatches(now = new Date()): Promise<RunningMatch[]> 
         state,
         kinds: (events.get(m.id) ?? []).map((e) => e.kind),
         venue: state.status === "scheduled" ? (venues.get(state.clubId ?? -1) ?? null) : null,
+        openNoShow: openNoShows.has(m.id),
         pairs: { a: a.players, b: b.players },
       },
     ];
@@ -655,6 +672,8 @@ export type MatchPage = {
   result: ResultState;
   resultActions: ReturnType<typeof resultActions>;
   autoAcceptAt: Date | null;
+  roundClosed: boolean;
+  afterDeadline: boolean;
   // Scheduling and result steps and rulings, oldest first. `by`: a pair's
   // player, the organizer (#29) or the 48-hour rule (#28).
   log: { key: string; at: Date; who: string; ours: boolean; by: "pair" | "organizer" | "auto"; text: string }[];
@@ -775,8 +794,10 @@ export async function matchPage(matchId: number, userId: string, now = new Date(
     cancelLate: !ctx.voided && result.status === "none" && state.status === "scheduled" && isLateCancel(state.slot, now),
     clubs: cityClubs,
     result,
-    resultActions: ctx.voided ? NO_RESULT_ACTIONS : resultActions(result, side),
-    autoAcceptAt: ctx.voided ? null : autoAcceptAt(result),
+    resultActions: ctx.voided ? NO_RESULT_ACTIONS : resultActions(result, side, resultWindowClosed(ctx.match.deadline, now)),
+    autoAcceptAt: ctx.voided ? null : autoAcceptAt(result, ctx.match.deadline),
+    roundClosed: resultWindowClosed(ctx.match.deadline, now),
+    afterDeadline: now.getTime() > ctx.match.deadline.getTime() && !resultWindowClosed(ctx.match.deadline, now),
     log,
     voided: ctx.voided ? voidedText(withdrawnOf(ctx), ours.pairId, label(withdrawnOf(ctx).players)) : null,
     // Not once the match has a result or ruling (played or decided: nothing to

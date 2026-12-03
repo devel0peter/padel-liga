@@ -72,7 +72,7 @@ export function strikeNotices(list: readonly StrikeNoticeInput[], season: (userI
     if (!notice) continue;
     messages.push({
       userId: p.userId,
-      message: strikeMessage({ count: p.count, leaving: notice === "leaving", source: p.source, matchId: p.matchId }),
+      message: strikeMessage({ count: p.count, leaving: false, source: p.source, matchId: p.matchId }),
     });
     if (notice === "warning") warnings.push({ toEmail: p.email, input: { to: p.name, ...season(p.userId) } });
   }
@@ -177,43 +177,19 @@ export async function pairsLeavingAfterPhase(seasonId: number, phase: number): P
 
 /**
  * A player's own live strikes per season they have any in, newest season
- * first, and whether their pair leaves at the end of the phase (Kezdőlap
- * card): a player of their pair in the season's newest published phase they
- * play has 3 (maybe the partner alone, after a partner change: spec 8, 13),
- * and always when the player has 3 themselves.
- * A season where only the partner has strikes is listed with 0 when the pair
- * leaves. Three queries.
+ * first (Kezdőlap card). Since #453 (D190), a 3rd strike never auto-removes a
+ * pair, so `leaving` is always false and only the player's own strikes are
+ * shown (never the partner's). One query.
  */
 export async function myStrikes(userId: string): Promise<{ seasonId: number; count: number; leaving: boolean }[]> {
-  const [rows, mine] = await Promise.all([
-    db
-      .select({ seasonId: strikes.seasonId, count: sql<number>`count(*)` })
-      .from(strikes)
-      .where(and(eq(strikes.userId, userId), isNull(strikes.cancelledAt)))
-      .groupBy(strikes.seasonId),
-    db
-      .select({ seasonId: groups.seasonId, phase: groups.phase, a: pairs.playerA, b: pairs.playerB })
-      .from(groupPairs)
-      .innerJoin(groups, eq(groups.id, groupPairs.groupId))
-      .innerJoin(pairs, eq(pairs.id, groupPairs.pairId))
-      .where(and(or(eq(pairs.playerA, userId), eq(pairs.playerB, userId)), isNotNull(groups.publishedAt), isNull(groupPairs.withdrawnAt))),
-  ]);
-  const own = new Map(rows.map((r) => [r.seasonId, Number(r.count)]));
-  const newest = new Map<number, number>();
-  for (const r of mine) newest.set(r.seasonId, Math.max(newest.get(r.seasonId) ?? 0, r.phase));
-  const current = mine.filter((r) => r.phase === newest.get(r.seasonId)).map((r) => ({ seasonId: r.seasonId, partner: r.a === userId ? r.b : r.a }));
-  const partners = await liveCounts(
-    current.map((r) => r.partner),
-    current.map((r) => r.seasonId),
-  );
-  // The player's own 3rd always counts, in a group or not (a withdrawn pair, D87).
-  const leaving = new Set([
-    ...[...own].filter(([, n]) => n >= STRIKE_LIMIT).map(([seasonId]) => seasonId),
-    ...current.filter((r) => (partners.get(`${r.seasonId}:${r.partner}`) ?? 0) >= STRIKE_LIMIT).map((r) => r.seasonId),
-  ]);
-  return [...new Set([...own.keys(), ...leaving])]
-    .sort((x, y) => y - x)
-    .map((seasonId) => ({ seasonId, count: own.get(seasonId) ?? 0, leaving: leaving.has(seasonId) }));
+  const rows = await db
+    .select({ seasonId: strikes.seasonId, count: sql<number>`count(*)` })
+    .from(strikes)
+    .where(and(eq(strikes.userId, userId), isNull(strikes.cancelledAt)))
+    .groupBy(strikes.seasonId);
+  return rows
+    .map((r) => ({ seasonId: r.seasonId, count: Number(r.count), leaving: false }))
+    .sort((x, y) => y.seasonId - x.seasonId);
 }
 
 export type LeagueStrike = {

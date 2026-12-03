@@ -223,9 +223,9 @@ describe("digest reminders (#31)", () => {
     await schedule14();
     h.raw.exec("delete from notifications");
     await run(at("2026-11-26", 7));
-    // 1–4 is scheduled; the other 5 matches aren't.
+    // 1–4 is scheduled (in the past, so it gets match_result_reminder); the other 5 matches aren't.
     expect(inbox("match_deadline_soon")).toHaveLength(5 * 4);
-    expect(inbox().filter((n: any) => n.kind !== "match_deadline_soon")).toEqual([]);
+    expect(inbox().filter((n: any) => n.kind !== "match_deadline_soon" && n.kind !== "match_result_reminder")).toEqual([]);
   });
 });
 
@@ -420,5 +420,113 @@ describe("push topics (#349)", () => {
     await setChannelEnabled("p4a", "push", true);
     expect(await disabledKindsFor("p4a")).toEqual(new Set(["topic:scheduling", "topic:reminders"]));
     expect(inbox("match_tomorrow")).toHaveLength(4);
+  });
+});
+
+describe("result reminder 2nd morning after agreed time (#430)", () => {
+  beforeEach(freshDb);
+
+  const scheduleAt = async (pairA: number, pairB: number, slot: Date) => {
+    const id = matchOf(pairA, pairB);
+    const ranges = hour([slot, at("2026-11-14", 10), at("2026-11-15", 10)]);
+    const proposedAt = at("2026-11-09", 10);
+    const acceptedAt = at("2026-11-09", 11);
+    expect(await M.matchStep(`p${pairA}a`, id, { kind: "propose", ranges, clubId: null }, proposedAt)).toMatchObject({ ok: true });
+    expect(await M.matchStep(`p${pairB}a`, id, { kind: "accept", slot }, acceptedAt)).toMatchObject({ ok: true });
+    return id;
+  };
+
+  it("sends once on Thu 07:00 for a Tue 18:00 match (not Wed), to all four players with standalone emails and no other names", async () => {
+    const id = await scheduleAt(1, 4, at("2026-11-10", 18));
+    h.raw.exec("delete from notifications");
+    h.raw.exec("delete from email_messages");
+
+    // Wed 07:00: too early (1st morning).
+    await R.runMatchReminders(at("2026-11-11", 7));
+    expect(inbox("match_result_reminder")).toEqual([]);
+    expect(mails("match_result_reminder")).toEqual([]);
+
+    // Thu 07:00: 2nd morning -> all 4 players get in-app, push, and standalone email.
+    await R.runMatchReminders(at("2026-11-12", 7));
+    expect(inbox("match_result_reminder").map((n: any) => n.user).sort()).toEqual(PLAYERS(1, 4).sort());
+    expect(pushQueue("match_result_reminder").map((n: any) => n.user).sort()).toEqual(PLAYERS(1, 4).sort());
+    const sentMails = mails("match_result_reminder");
+    expect(sentMails.map((m: any) => m.to).sort()).toEqual(PLAYERS(1, 4).map((p) => `${p}@x.hu`).sort());
+    for (const m of sentMails as any[]) {
+      const row = h.raw.prepare("select text from email_messages where to_email = ? and kind = 'match_result_reminder'").get(m.to) as { text: string };
+      expect(row.text).toContain(`/matches/${id}`);
+      expect(row.text).toContain("Leiratkozás:");
+      // Names nobody else and shows no other player's email or phone.
+      for (const other of PLAYERS(1, 4)) {
+        if (`${other}@x.hu` === m.to) continue;
+        expect(row.text).not.toContain(`${other}@x.hu`);
+        expect(row.text).not.toContain(`Játékos ${other}`);
+      }
+    }
+
+    // Second run on Thu and Fri: not sent again.
+    await R.runMatchReminders(at("2026-11-12", 8));
+    await R.runMatchReminders(at("2026-11-13", 7));
+    expect(inbox("match_result_reminder")).toHaveLength(4);
+    expect(mails("match_result_reminder")).toHaveLength(4);
+  });
+
+  it("skips when a result was recorded (even unconfirmed) or an open no-show report exists", async () => {
+    const id = await scheduleAt(1, 4, at("2026-11-10", 18));
+    // Result recorded on Wed (status result_pending)
+    h.raw.exec(`update matches set status = 'result_pending' where id = ${id}`);
+    await R.runMatchReminders(at("2026-11-12", 7));
+    expect(inbox("match_result_reminder")).toEqual([]);
+    expect(mails("match_result_reminder")).toEqual([]);
+
+    // Open no-show report on an unplayed scheduled match
+    const id2 = await scheduleAt(2, 3, at("2026-11-10", 18));
+    h.raw.exec(`insert into no_show_reports (match_id, pair_id, reported_by, reported_at, status) values (${id2}, 2, 'p2a', ${Math.floor(at("2026-11-10", 19).getTime() / 1000)}, 'open')`);
+    R.forgetMorningDone();
+    h.raw.exec("delete from job_runs");
+    await R.runMatchReminders(at("2026-11-12", 7));
+    expect(inbox("match_result_reminder")).toEqual([]);
+  });
+
+  it("respects reminders push topic, email switch, and suppressions while keeping in-app item", async () => {
+    const { setTopicEnabled, setChannelEnabled } = await import("~/lib/notifications.server");
+    await scheduleAt(1, 4, at("2026-11-10", 18));
+    await setTopicEnabled("p1a", "reminders", false);
+    await setChannelEnabled("p1b", "email", false);
+    h.raw.exec(`insert into email_suppressions (email, reason) values ('p4a@x.hu', 'bounced')`);
+    h.raw.exec("delete from notifications");
+    h.raw.exec("delete from email_messages");
+
+    await R.runMatchReminders(at("2026-11-12", 7));
+    // All 4 get in-app item.
+    expect(inbox("match_result_reminder").map((n: any) => n.user).sort()).toEqual(PLAYERS(1, 4).sort());
+    // p1a has reminders push topic off -> no push.
+    expect(pushQueue("match_result_reminder").map((n: any) => n.user).sort()).toEqual(["p1b", "p4a", "p4b"]);
+    // p1b has email switch off, p4a bounced -> only p1a and p4b get email.
+    expect(mails("match_result_reminder").map((m: any) => m.to).sort()).toEqual(["p1a@x.hu", "p4b@x.hu"]);
+  });
+
+  it("sends Sunday 18:00 and Monday 08:00 result nudges once each for scheduled matches without a result (#454)", async () => {
+    await scheduleAt(1, 4, at("2026-11-28", 18)); // Sat before Sun Nov 29 deadline
+    h.raw.exec("delete from notifications");
+    h.raw.exec("delete from email_messages");
+
+    // Sunday 18:00 -> match_result_nudge_sun
+    await R.runMatchReminders(at("2026-11-29", 18));
+    expect(inbox("match_result_nudge_sun").map((n: any) => n.user).sort()).toEqual(PLAYERS(1, 4).sort());
+    expect(mails("match_result_nudge_sun").map((m: any) => m.to).sort()).toEqual(PLAYERS(1, 4).map((p) => `${p}@x.hu`).sort());
+    // Second run Sunday 19:00: not sent again.
+    await R.runMatchReminders(at("2026-11-29", 19));
+    expect(inbox("match_result_nudge_sun")).toHaveLength(4);
+
+    // Monday 07:00 runs morningDone; Monday 08:00 STILL sends match_result_nudge_mon!
+    await R.runMatchReminders(at("2026-11-30", 7));
+    expect(inbox("match_result_nudge_mon")).toEqual([]);
+    await R.runMatchReminders(at("2026-11-30", 8));
+    expect(inbox("match_result_nudge_mon").map((n: any) => n.user).sort()).toEqual(PLAYERS(1, 4).sort());
+    expect(mails("match_result_nudge_mon").map((m: any) => m.to).sort()).toEqual(PLAYERS(1, 4).map((p) => `${p}@x.hu`).sort());
+    // Second run Monday 09:00: not sent again.
+    await R.runMatchReminders(at("2026-11-30", 9));
+    expect(inbox("match_result_nudge_mon")).toHaveLength(4);
   });
 });

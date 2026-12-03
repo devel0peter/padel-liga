@@ -4,7 +4,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { db } from "~/db/client.server";
-import { groupPairs, groups, leagues, matches, pairs, seasonEntries, seasonPhases, users } from "~/db/schema";
+import { eloChanges, groupPairs, groups, leagues, matches, pairs, seasonEntries, seasonPhases, users } from "~/db/schema";
 import { queueGroupsPublished } from "~/lib/email/outbox.server";
 import { groupsPublishedMessage } from "~/lib/notifications";
 import { notifyPlayers } from "~/lib/notifications.server";
@@ -12,8 +12,10 @@ import { notifyPlayers } from "~/lib/notifications.server";
 import { auditEntry, auditWhen, leagueOfSeason } from "./audit.server";
 import { cannotSplit, draftIsStale, FIRST_PHASE, pairWeeks, publishBlocker, weekRange } from "./groups";
 import { updateElo } from "./elo.server";
+import { previousRoundSummaries, type PreviousRoundSummary } from "./round-summary";
 import { averageElo } from "./season-entries";
 import { getSeason } from "./seasons.server";
+import { liveCounts } from "./strikes.server";
 
 // A phase's groups in D1: the first phase's (#24, D20-D22) and, through
 // round-switch.server.ts, every later phase's (#35, D107). The rules are in
@@ -31,7 +33,7 @@ const playerA = alias(users, "player_a_user");
 const playerB = alias(users, "player_b_user");
 
 // Id and email stay on the server: only the publish notifications use them.
-type Player = { id: string; name: string; level: string | null; email: string };
+type Player = { id: string; name: string; level: string | null; elo?: number | null; email: string };
 
 export type GroupPair = {
   pairId: number;
@@ -87,15 +89,17 @@ type PairRow = {
 };
 
 function groupPair(r: PairRow): GroupPair {
+  const ratingA = { elo: r.eloA, level: r.levelA };
+  const ratingB = { elo: r.eloB, level: r.levelB };
   return {
     pairId: r.pairId,
     players: [
-      { id: r.idA, name: r.nameA, level: r.levelA, email: r.emailA },
-      { id: r.idB, name: r.nameB, level: r.levelB, email: r.emailB },
+      { id: r.idA, name: r.nameA, level: r.levelA, elo: averageElo(ratingA, ratingA), email: r.emailA },
+      { id: r.idB, name: r.nameB, level: r.levelB, elo: averageElo(ratingB, ratingB), email: r.emailB },
     ],
     // Both levels are required to enter (D18); the pair's rating is the
     // average current Elo (#13), the starting value before a rated match (D20).
-    averageElo: averageElo({ elo: r.eloA, level: r.levelA }, { elo: r.eloB, level: r.levelB }) ?? 0,
+    averageElo: averageElo(ratingA, ratingB) ?? 0,
     active: r.pairStatus === "active",
     withdrawn: false,
     withdrawalReason: null,
@@ -499,6 +503,7 @@ export async function publishPhase(seasonId: number, number: number, actorId: st
   if ((done?.n ?? 0) !== ids.length) return { ok: false, error: (await phasePublished(seasonId, number)) ? LOCKED : CHANGED };
 
   const [league] = await db.select({ name: leagues.name }).from(leagues).where(eq(leagues.id, season.leagueId));
+  const summaries = number > FIRST_PHASE ? await loadPreviousRoundSummaries(seasonId, number - 1, draft) : new Map<string, PreviousRoundSummary>();
   const name = (p: Player) => p.name || "Névtelen";
   const messages = draft.flatMap((g, gi) => {
     const groupFixtures = fixtures.filter((m) => m.group === gi);
@@ -508,19 +513,23 @@ export async function publishPhase(seasonId: number, number: number, actorId: st
         range: weekRange(phase.startsAt, w.week),
         opponents: w.opponent ? ([name(w.opponent.players[0]), name(w.opponent.players[1])] as [string, string]) : null,
       }));
-      return [0, 1].map((i) => ({
-        toEmail: pair.players[i]!.email,
-        input: {
-          to: name(pair.players[i]!),
-          partnerName: name(pair.players[1 - i]!),
-          league: league?.name ?? "",
-          season: season.name,
-          phase: number,
-          group: g.number,
-          weeks,
-          deadline: phase.deadline,
-        },
-      }));
+      return [0, 1].map((i) => {
+        const player = pair.players[i]!;
+        return {
+          toEmail: player.email,
+          input: {
+            to: name(player),
+            partnerName: name(pair.players[1 - i]!),
+            league: league?.name ?? "",
+            season: season.name,
+            phase: number,
+            group: g.number,
+            weeks,
+            deadline: phase.deadline,
+            previousRound: summaries.get(player.id),
+          },
+        };
+      });
     });
   });
   await queueGroupsPublished(messages, season.leagueId);
@@ -530,16 +539,109 @@ export async function publishPhase(seasonId: number, number: number, actorId: st
   // sent after the response, still need.
   await notifyPlayers(
     "groups_published",
-    draft.flatMap((g) => {
-      const message = groupsPublishedMessage({
-        league: league?.name ?? "",
-        season: season.name,
-        phase: number,
-        group: g.number,
-        deadline: phase.deadline,
-      });
-      return g.pairs.flatMap((pair) => pair.players.map((p) => ({ userId: p.id, message })));
-    }),
+    draft.flatMap((g) =>
+      g.pairs.flatMap((pair) =>
+        pair.players.map((p) => ({
+          userId: p.id,
+          message: groupsPublishedMessage({
+            league: league?.name ?? "",
+            season: season.name,
+            phase: number,
+            group: g.number,
+            deadline: phase.deadline,
+            previousRound: summaries.get(p.id),
+          }),
+        })),
+      ),
+    ),
   );
   return { ok: true };
+}
+
+// Per-player summaries of `previousPhase` for the round 2+ publish email and
+// push/in-app notice (#452, D191).
+async function loadPreviousRoundSummaries(
+  seasonId: number,
+  previousPhase: number,
+  newDraft: readonly StoredGroup[],
+): Promise<Map<string, PreviousRoundSummary>> {
+  const prevGroups = await phaseGroups(seasonId, previousPhase);
+  if (prevGroups.length === 0 || prevGroups.some((g) => !g.publishedAt)) return new Map();
+
+  const playerIds = [...new Set(newDraft.flatMap((g) => g.pairs.flatMap((p) => p.players.map((u) => u.id))))];
+  const prevGroupIds = prevGroups.map((g) => g.id);
+  const [prevMatchChunks, strikeCounts] = await Promise.all([
+    Promise.all(
+      chunks(prevGroupIds, 80).map((ids) =>
+        db
+          .select({ id: matches.id, groupId: matches.groupId, pairA: matches.pairA, pairB: matches.pairB, status: matches.status, outcome: matches.outcome })
+          .from(matches)
+          .where(inArray(matches.groupId, ids)),
+      ),
+    ),
+    liveCounts(playerIds, [seasonId]),
+  ]);
+  const prevMatches = prevMatchChunks.flat();
+  const prevMatchIds = prevMatches.map((m) => m.id);
+  const eloRows =
+    prevMatchIds.length === 0
+      ? []
+      : (
+          await Promise.all(
+            chunks(prevMatchIds, 80).map((ids) =>
+              db
+                .select({
+                  userId: eloChanges.userId,
+                  matchId: eloChanges.matchId,
+                  ratingBefore: eloChanges.ratingBefore,
+                  ratingAfter: eloChanges.ratingAfter,
+                  delta: eloChanges.delta,
+                  at: eloChanges.at,
+                })
+                .from(eloChanges)
+                .where(inArray(eloChanges.matchId, ids)),
+            ),
+          )
+        ).flat();
+
+  const currentElos = new Map<string, number>();
+  for (const g of newDraft) {
+    for (const pair of g.pairs) {
+      for (const u of pair.players) {
+        if (u.elo != null) currentElos.set(u.id, u.elo);
+      }
+    }
+  }
+  const liveStrikes = new Map<string, number>();
+  for (const userId of playerIds) {
+    const n = strikeCounts.get(`${seasonId}:${userId}`) ?? 0;
+    if (n > 0) liveStrikes.set(userId, n);
+  }
+
+  return previousRoundSummaries({
+    previousPhase,
+    previousGroups: prevGroups.map((g) => ({
+      number: g.number,
+      setGames: g.setGames,
+      pairs: g.pairs.map((p) => ({
+        pairId: p.pairId,
+        playerIds: [p.players[0].id, p.players[1].id] as const,
+        elo: p.averageElo,
+        withdrawn: p.withdrawn,
+      })),
+      matches: prevMatches
+        .filter((m) => m.groupId === g.id)
+        .map((m) => ({ a: m.pairA, b: m.pairB, outcome: m.status === "final" ? m.outcome : null })),
+    })),
+    newGroups: newDraft.map((g) => ({
+      number: g.number,
+      pairs: g.pairs.map((p) => ({
+        pairId: p.pairId,
+        playerIds: [p.players[0].id, p.players[1].id] as const,
+      })),
+    })),
+    eloChanges: eloRows,
+    currentElos,
+    liveStrikes,
+  });
 }

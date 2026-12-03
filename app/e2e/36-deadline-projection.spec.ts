@@ -26,10 +26,10 @@ test("40. the deadline projection on Meccsek and the next round's preview on Cso
   await visit(page, `${season}/rounds/1?tab=stats`);
   const section = main.getByRole("region", { name: "Ha most lenne a határidő" });
   await expect(section).toBeVisible();
-  await expect(section).toContainText(/ha a határidő \(.+ \d\d:\d\d\) most lenne\./);
+  await expect(section).toContainText(/hétfő 12:00, a határidő: .+ \d\d:\d\d\), ha most lenne\./);
   await expect(section).toContainText("A határidő után is felülbírálhatsz bármelyik döntést.");
   await expect(section.getByRole("heading", { name: "2. fekete pont (figyelmeztető e-mail)" })).toBeVisible();
-  await expect(section.getByRole("heading", { name: "Kiesnének a körváltáskor (3. fekete pont)" })).toBeVisible();
+  await expect(section.getByRole("heading", { name: "3+ fekete pont (a szervező dönt)" })).toBeVisible();
 
   // The five tiles add up to the list on Meccsek.
   const tiles = section.getByRole("link");

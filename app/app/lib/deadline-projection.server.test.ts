@@ -36,7 +36,7 @@ const at = (day: string, hour: number, minute = 0) => budapestTime(day, hour, mi
 const PHASES = ["2026-11-08T23:00:00Z", "2026-11-29T23:00:00Z", "2027-01-03T23:00:00Z", "2027-01-24T23:00:00Z"];
 const PUBLISHED = new Date("2026-11-08T08:00:00Z");
 const NOW = at("2026-11-10", 11);
-const MONDAY_6 = at("2026-11-30", 6);
+const MONDAY_6 = at("2026-11-30", 12);
 
 // Seven pairs, all "halado": group 1 has pairs 1-4, group 2 pairs 5-7.
 async function freshDb() {
@@ -136,23 +136,15 @@ describe("phaseProjection (#362)", () => {
     expect(p.strikes.get("p4a")).toEqual({ now: 1, after: 2 });
     expect(p.strikes.get("p1a")).toEqual({ now: 0, after: 0 });
     expect(p.strikes.has("p7a")).toBe(false);
-    expect(p.leaving).toEqual([3]);
-    // The page's lists: p4a reaches the 2nd strike; pair 3 would leave (and isn't listed twice).
+    expect(p.leaving).toEqual([]);
+    // The page's lists: p3a, p3b and p4a cross the 2nd strike; no pair auto-leaves (#453).
     const view = projectionView(p);
-    expect(view.warned.map((w) => w.player)).toEqual([{ id: "p4a", name: "Játékos 4A", now: 1, after: 2 }]);
-    expect(view.leaving).toEqual([
-      {
-        pairId: 3,
-        pair: [
-          { id: "p3a", name: "Játékos 3A" },
-          { id: "p3b", name: "Játékos 3B" },
-        ],
-        players: [
-          { id: "p3a", name: "Játékos 3A", now: 1, after: 3 },
-          { id: "p3b", name: "Játékos 3B", now: 0, after: 2 },
-        ],
-      },
+    expect(view.warned.map((w) => w.player)).toEqual([
+      { id: "p3a", name: "Játékos 3A", now: 1, after: 3 },
+      { id: "p3b", name: "Játékos 3B", now: 0, after: 2 },
+      { id: "p4a", name: "Játékos 4A", now: 1, after: 2 },
     ]);
+    expect(view.leaving).toEqual([]);
     expect(Object.fromEntries(view.totals.map((t) => [t.kind, t.count]))).toEqual({ walkover: 1, both_lose: 2, unplayed: 1, left: 3, final: 0 });
     // 1-3: pair 3 (2); 3-4 and 5-6: all four players (4 + 4).
     expect(view.newStrikes).toBe(2 + 4 + 4);
@@ -219,15 +211,12 @@ describe("phaseProjection (#362)", () => {
     const preview = await previewEqualsDraft();
     // First switch of the first season, next to a group of 3: 1 pair swaps.
     expect(preview.fast).toBe(true);
-    expect(preview.leaving.map((l) => [l.pair.pairId, l.reason]).sort()).toEqual([
-      [3, "strikes"],
-      [7, "withdrawn"],
-    ]);
+    expect(preview.leaving.map((l) => [l.pair.pairId, l.reason]).sort()).toEqual([[7, "withdrawn"]]);
   });
 
   it("the preview's tables count the projected outcomes: who goes down changes with them", async () => {
     // Group 1: pair 4 is active on all its matches (3 walkovers), 1 and 2 on 1–3
-    // and 2–3 and both on 1–2 (unplayed); pair 3 does nothing (3 strikes, leaves).
+    // and 2–3 and both on 1–2 (unplayed); pair 3 does nothing (3 strikes, stays per #453).
     // Group 2: 5 active on 5–6; 5–7 and 6–7 nobody.
     // Three different days from the given one, at `hour`.
     const later = (day: string, hour = 18) => [0, 1, 2].map((d) => new Date(at(day, hour).getTime() + d * 86_400_000));
@@ -243,7 +232,7 @@ describe("phaseProjection (#362)", () => {
     // By seed alone 4 would be last and go down; with the walkovers it tops the group.
     expect(preview.tables[0]!.rows.map((r) => r.pair.pairId)).toEqual([4, 1, 2, 3]);
     expect(preview.tables[1]!.rows.map((r) => r.pair.pairId)).toEqual([5, 6, 7]);
-    expect(preview.leaving.map((l) => [l.pair.pairId, l.reason])).toEqual([[3, "strikes"]]);
+    expect(preview.leaving).toEqual([]);
     expect(preview.origins.get(4)).toEqual({ kind: "continuing", group: 1, place: 1 });
   });
 

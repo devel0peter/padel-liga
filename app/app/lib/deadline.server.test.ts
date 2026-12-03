@@ -49,7 +49,7 @@ const PHASES = ["2026-11-08T23:00:00Z", "2026-11-29T23:00:00Z", "2027-01-03T23:0
 const PUBLISHED = new Date("2026-11-08T08:00:00Z");
 const NOW = at("2026-11-10", 11);
 // Monday after phase 1's deadline (Sunday 29 Nov, 23:59).
-const MONDAY_6 = at("2026-11-30", 6);
+const MONDAY_6 = at("2026-11-30", 12);
 
 async function freshDb() {
   h.raw = migratedDatabase();
@@ -260,7 +260,7 @@ describe("resolving unplayed matches at the deadline (#11)", () => {
     expect(waiting).toContain(ids[0]);
     expect(r).toEqual({ resolved: 9 - waiting.length, left: true });
     expect(all("select id from matches where group_id != ? and status != 'final'", first.group_id)).toEqual([]);
-    const next = await resolveDeadlines(at("2026-11-30", 6, 10), undefined, 25);
+    const next = await resolveDeadlines(at("2026-11-30", 12, 10), undefined, 25);
     expect(next).toEqual({ resolved: waiting.length, left: false });
     // Each count told once, in order: no "2. fekete pont" twice.
     for (const u of all("select distinct user_id from strikes").map((x: any) => x.user_id as string)) {
@@ -295,7 +295,7 @@ describe("resolving unplayed matches at the deadline (#11)", () => {
 describe("strikes (#294)", () => {
   beforeEach(freshDb);
 
-  it("the 2nd strike queues the warning email once; the 3rd tells the pair it leaves, and flags the pair for the round switch", async () => {
+  it("the 2nd strike queues the warning email once; the 3rd does not auto-remove the pair (#453)", async () => {
     // Pair 3 (group 1) does nothing all phase: 3 matches, 3 strikes each.
     await propose(1, 3);
     await propose(2, 3, NOW, [at("2026-11-19", 18), at("2026-11-20", 18), at("2026-11-21", 18)]);
@@ -303,18 +303,18 @@ describe("strikes (#294)", () => {
     await resolveDeadlines(MONDAY_6, undefined, 25);
     expect(strikesOf("p3a")).toHaveLength(3);
     const titles = all("select title from notifications where user_id = 'p3a' and kind = 'strike' order by id").map((r: any) => r.title);
-    expect(titles).toEqual(["Fekete pontot kaptál", "2. fekete pont: figyelmeztetés", "3. fekete pont: a kör végén kikerültök"]);
+    expect(titles).toEqual(["Fekete pontot kaptál", "2. fekete pont: figyelmeztetés", "3. fekete pont"]);
     // The warning: one email per player, through the outbox, kept for the run's delivery step.
     const mails = all("select kind, to_email, subject, status from email_messages where kind = 'strike_warning' order by to_email");
     expect(mails.filter((m: any) => m.to_email.startsWith("p3"))).toEqual([
       { kind: "strike_warning", to_email: "p3a@x.hu", subject: "Figyelmeztetés: 2. fekete pont – Padelpárbaj", status: "pending" },
       { kind: "strike_warning", to_email: "p3b@x.hu", subject: "Figyelmeztetés: 2. fekete pont – Padelpárbaj", status: "pending" },
     ]);
-    const leaving = await S.pairsLeavingAfterPhase(1, 1);
-    expect(leaving.map((p) => p.pairId)).toContain(3);
+    // No automatic removal on 3rd strike (#453).
+    expect(await S.pairsLeavingAfterPhase(1, 1)).toEqual([]);
   });
 
-  it("a cancelled strike lowers the count, takes the pair off the list and leaves an audit entry with the reason", async () => {
+  it("a cancelled strike lowers the count and leaves an audit entry with the reason", async () => {
     await propose(1, 3);
     await propose(2, 3, NOW, [at("2026-11-19", 18), at("2026-11-20", 18), at("2026-11-21", 18)]);
     await propose(4, 3, NOW, [at("2026-11-26", 18), at("2026-11-27", 18), at("2026-11-28", 18)]);
@@ -325,14 +325,12 @@ describe("strikes (#294)", () => {
     expect(await S.cancelStrike("o", 1, first, "Beteg volt.", at("2026-11-30", 8))).toEqual({ ok: true, notice: "Töröltük a fekete pontot." });
     expect(await S.cancelStrike("o", 1, first, "Megint.", at("2026-11-30", 8))).toMatchObject({ ok: false });
     expect(one("select actor_id, detail, league_id from audit_log where action = 'strike.cancel'")).toEqual({ actor_id: "o", detail: "Beteg volt.", league_id: 1 });
-    // p3b still has 3: the pair leaves, and p3a's card says so too.
-    expect(await S.myStrikes("p3a")).toEqual([{ seasonId: 1, count: 2, leaving: true }]);
-    expect((await S.myStrikes("p3b"))[0]!.count).toBe(3);
-    // p3b still has 3: the pair still leaves. Cancel one of p3b's too.
+    // Each player sees only their own count; leaving is always false (#453).
+    expect(await S.myStrikes("p3a")).toEqual([{ seasonId: 1, count: 2, leaving: false }]);
+    expect(await S.myStrikes("p3b")).toEqual([{ seasonId: 1, count: 3, leaving: false }]);
     const p3b = one("select id from strikes where user_id = 'p3b' order by id").id;
     expect(await S.cancelStrike("o", 1, p3b, "Beteg volt.", at("2026-11-30", 8))).toMatchObject({ ok: true });
-    expect((await S.pairsLeavingAfterPhase(1, 1)).map((p) => p.pairId)).not.toContain(3);
-    expect(await S.myStrikes("p3a")).toEqual([{ seasonId: 1, count: 2, leaving: false }]);
+    expect(await S.myStrikes("p3b")).toEqual([{ seasonId: 1, count: 2, leaving: false }]);
   });
 
   it("giveStrikes (for no-shows, #33): both players, their new counts, the notice and the 2nd strike's email at once", async () => {
@@ -395,7 +393,7 @@ describe("strikes (#294)", () => {
       h.raw.prepare("insert into strikes (season_id, user_id, pair_id, match_id, source, at) values (1, ?, 3, null, 'no_show', ?)").run(user, sec("2026-11-09T10:00:00Z") + i);
   };
 
-  it("the partner's 3rd strike: both players hear that the pair leaves, and no warning email goes out", async () => {
+  it("the partner's 3rd strike: each player hears only about their own count, no auto-removal (#453)", async () => {
     earlier("p3a", 2);
     expect(await S.myStrikes("p3b")).toEqual([]);
     expect(await S.giveStrikes({ seasonId: 1, pairId: 3, players: ["p3a", "p3b"], matchId: matchOf(1, 3).id, source: "no_show", at: NOW })).toEqual(
@@ -405,40 +403,38 @@ describe("strikes (#294)", () => {
       ]),
     );
     const told = (u: string) => one("select title, body from notifications where user_id = ? and kind = 'strike'", u);
-    expect(told("p3a").title).toBe("3. fekete pont: a kör végén kikerültök");
+    expect(told("p3a").title).toBe("3. fekete pont");
     expect(told("p3b")).toEqual({
-      title: "Fekete pontot kaptál: a kör végén kikerültök",
-      body: expect.stringMatching(/Ebben a szezonban 1 fekete pontod van, a párodnak már 3\. A párod és te a kör végén kikerültök/),
+      title: "Fekete pontot kaptál",
+      body: expect.stringMatching(/Ebben a szezonban 1 fekete pontod van/),
     });
     expect(h.warnings).toEqual([]);
-    expect(await S.myStrikes("p3b")).toEqual([{ seasonId: 1, count: 1, leaving: true }]);
-    expect((await S.pairsLeavingAfterPhase(1, 1)).map((p) => p.pairId)).toEqual([3]);
+    expect(await S.myStrikes("p3b")).toEqual([{ seasonId: 1, count: 1, leaving: false }]);
+    expect(await S.pairsLeavingAfterPhase(1, 1)).toEqual([]);
   });
 
-  it("the deadline step tells the partner below 3 that the pair leaves, too", async () => {
+  it("the deadline step gives each player their own notice and sends the 2nd-strike warning even if the partner has 3 (#453)", async () => {
     earlier("p3a", 2);
     await propose(1, 3);
     await resolveDeadlines(MONDAY_6, undefined, 25);
     const titles = (u: string) => all("select title from notifications where user_id = ? and kind = 'strike' order by id", u).map((x: any) => x.title);
-    expect(titles("p3a")[0]).toBe("3. fekete pont: a kör végén kikerültök");
-    expect(titles("p3b")[0]).toBe("Fekete pontot kaptál: a kör végén kikerültök");
-    expect(titles("p3b").every((t: string) => t.endsWith("a kör végén kikerültök"))).toBe(true);
+    expect(titles("p3a")[0]).toBe("3. fekete pont");
+    expect(titles("p3b")).toEqual(["Fekete pontot kaptál", "2. fekete pont: figyelmeztetés", "3. fekete pont"]);
     const mails = all("select to_email from email_messages where kind = 'strike_warning'").map((x: any) => x.to_email);
-    expect(mails.filter((m: string) => m.startsWith("p3"))).toEqual([]);
+    expect(mails.filter((m: string) => m.startsWith("p3"))).toEqual(["p3b@x.hu"]);
   });
 
-  it("the Kezdőlap card shows that the pair leaves when only the partner has strikes", async () => {
+  it("the Kezdőlap card shows only the player's own strikes, never the partner's (#453)", async () => {
     earlier("p3a", 3);
-    expect(await S.myStrikes("p3b")).toEqual([{ seasonId: 1, count: 0, leaving: true }]);
-    // Another league's or pair's player: not affected.
+    expect(await S.myStrikes("p3a")).toEqual([{ seasonId: 1, count: 3, leaving: false }]);
+    expect(await S.myStrikes("p3b")).toEqual([]);
     expect(await S.myStrikes("p1a")).toEqual([]);
   });
 
-  it("the player's own 3rd strike says the pair leaves even outside a group (a withdrawn pair)", async () => {
+  it("the player's own strikes stay visible even after a withdrawal, with leaving: false", async () => {
     earlier("p3a", 3);
     h.raw.exec("update group_pairs set withdrawn_at = 1 where pair_id = 3");
-    expect(await S.myStrikes("p3a")).toEqual([{ seasonId: 1, count: 3, leaving: true }]);
-    // The partner of a withdrawn pair isn't in a group of the phase any more.
+    expect(await S.myStrikes("p3a")).toEqual([{ seasonId: 1, count: 3, leaving: false }]);
     expect(await S.myStrikes("p3b")).toEqual([]);
   });
 

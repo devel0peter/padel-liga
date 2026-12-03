@@ -98,7 +98,7 @@ export const ORGANIZER_GUIDE_SECTIONS: readonly GuideSection[] = [
     title: "5. Határidő és körváltás",
     steps: [
       {
-        text: "A vasárnap 23:59-es határidő után hétfő 06:00-kor a rendszer automatikusan lezárja a lejátszatlan meccseket és elkészíti a következő kör tervezetét (erről értesítést kapsz).",
+        text: "A vasárnap 23:59-es határidő után hétfő 12:00-ig még beírható a határidő előtt lejátszott meccsek eredménye. Hétfő 12:00-kor a rendszer automatikusan lezárja a kört, elfogadja a függőben lévő eredményeket, lezárja a lejátszatlan meccseket, és elkészíti a következő kör tervezetét (erről értesítést kapsz).",
         links: [{ label: "Áttekintés", path: (s) => `/admin/leagues/${s}` }],
       },
       {

@@ -57,11 +57,13 @@ test("Fekete pontok: the organizer sees and cancels one with a reason; the playe
   // The audit entry has the reason.
   expect(d1("select detail from audit_log where action = 'strike.cancel' order by id desc limit 1")[0]!.detail).toBe(REASON);
 
-  // The player: the count on the season card, with what the 3rd means.
+  // The player: the count on the season card, with what strikes mean (#453).
   const p = await as(browser, x);
   await visit(p.page, "/home");
   await expect(content(p.page)).toContainText("Fekete pontjaid ebben a szezonban: 1.");
-  await expect(content(p.page)).toContainText("A harmadiknál a pároddal a kör végén kikerültök a ligából.");
+  await expect(content(p.page)).toContainText(
+    "A fekete pontokat indoklással látja a szervező, aki tartós inaktivitás esetén kiveheti a párotokat a következő körből (később újra nevezhettek).",
+  );
   // Never public.
   await visit(p.page, "/league/minta");
   await expect(content(p.page)).not.toContainText("fekete pont");

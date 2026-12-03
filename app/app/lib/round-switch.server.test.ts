@@ -174,9 +174,9 @@ describe("roundSwitch (#12, #35)", () => {
     expect(s.disputes.map((d) => [d.kind, d.group, d.pairs.map((p) => p.pairId).sort()])).toEqual([["disputed", 1, [3, 4]]]);
   });
 
-  it("removes leavers after promotion and relegation: a 3rd strike, a dissolved pair, a take-out, a withdrawal", async () => {
+  it("removes leavers after promotion and relegation: a dissolved pair, a take-out, a withdrawal; a 3rd strike stays (#453)", async () => {
     finishAll();
-    // Pair 5 wins group 2 and has a player with 3 strikes: it is promoted, then leaves.
+    // Pair 5 wins group 2 and has a player with 3 strikes: no auto-removal (#453), so it stays and is promoted.
     for (let i = 0; i < 3; i++)
       h.raw.prepare("insert into strikes (season_id, user_id, pair_id, source, at) values (1, 'p5a', 5, 'deadline', ?)").run(sec("2026-11-30T05:00:00Z"));
     // Pair 8 is dissolved after the deadline, pair 4's entry taken out.
@@ -188,13 +188,12 @@ describe("roundSwitch (#12, #35)", () => {
     const s = (await R.roundSwitch(1, 2, AFTER))!;
     expect(s.leaving.map((l) => [l.pair.pairId, l.reason]).sort()).toEqual([
       [4, "taken_out"],
-      [5, "strikes"],
       [7, "withdrawn"],
       [8, "dissolved"],
     ]);
-    // Group 2's table without 7 has 3 pairs, so 1 swaps at the fast switch:
-    // 5 up, 4 down. Without the leavers 4 pairs stay: one group.
-    expect(ids(s.draft)).toEqual([[1, 2, 3, 6]]);
+    // Pair 5 stays in group 1 (promoted); 5 continuing pairs total.
+    expect(s.draft.flat().map((p) => p.pairId)).toContain(5);
+    expect(s.draft.flat().map((p) => p.pairId).sort()).toEqual([1, 2, 3, 5, 6]);
   });
 
   it("places a pair withdrawn mid-phase and entered again as a new pair, not as leaving", async () => {
@@ -332,6 +331,41 @@ describe("generateRoundSwitchDraft and publishRoundSwitch (#35)", () => {
     addPair(9, { joinsPhase: 2 });
     expect(await R.publishRoundSwitch(1, 2, "o", AFTER)).toEqual({ ok: false, error: OUTDATED_DRAFT });
   });
+
+  it("includes each continuing player's own previous-round summary on emails and push, and omits it for new pairs (#452)", async () => {
+    addPair(9, { joinsPhase: 2 });
+    finishAll();
+    // Give p5a 1 live strike (partner p5b has 0); generateRoundSwitchDraft replays Elo for all phase 1 matches.
+    h.raw.prepare("insert into strikes (season_id, user_id, pair_id, source, at) values (1, 'p5a', 5, 'no_show', ?)").run(sec("2026-11-20T10:00:00Z"));
+    expect(await R.generateRoundSwitchDraft(1, 2, "o", AFTER)).toEqual({ ok: true });
+    expect(await R.publishRoundSwitch(1, 2, "o", AFTER)).toEqual({ ok: true });
+
+    const mailOf = (email: string) => h.mails.find((m) => m.toEmail === email)!.input;
+    // Pair 5 won group 2 (3/3) and promoted to group 1; p5a has 1 strike + real Elo gain, p5b has 0 strikes.
+    const p5aPrev = mailOf("p5a@x.hu").previousRound;
+    expect(p5aPrev).toMatchObject({
+      previousPhase: 1,
+      previousGroup: 2,
+      newGroup: 1,
+      place: 1,
+      matches: 3,
+      wins: 3,
+      setDiff: 6,
+      gameDiff: 18,
+      movement: "up",
+      strikes: 1,
+    });
+    expect(p5aPrev.elo.before).toBe(1400);
+    expect(p5aPrev.elo.after).toBeGreaterThan(1400);
+    expect(p5aPrev.elo.delta).toBeCloseTo(p5aPrev.elo.after - p5aPrev.elo.before, 1);
+    expect(mailOf("p5b@x.hu").previousRound?.strikes).toBe(0);
+    // Brand-new pair 9 has no previous round -> undefined.
+    expect(mailOf("p9a@x.hu").previousRound).toBeUndefined();
+    // Push/in-app notification for p5a starts with the short previous-round line; p9a does not.
+    const notifOf = (u: string) => all("select body from notifications where user_id = ? and kind = 'groups_published' order by id desc limit 1", u)[0].body as string;
+    expect(notifOf("p5a")).toMatch(/^A 2\. csoportban 1\. lettetek, feljutottatok az 1\. csoportba\.\n2\. kör/);
+    expect(notifOf("p9a")).toMatch(/^2\. kör/);
+  });
 });
 
 describe("draftRoundSwitches, the cron step (#35)", () => {
@@ -444,16 +478,15 @@ describe("roundSwitchPreview (#363): the next round if the round ended now", () 
     ]);
   });
 
-  it("a pair reaching its 3rd strike only through a projected outcome leaves, and the groups are re-cut", async () => {
+  it("a pair reaching its 3rd strike through a projected outcome stays in the next round (#453)", async () => {
     // 7–8 open, nobody active: both lose, a strike for all four. p8a has 2 already.
     finishAll([matchOf(7, 8)]);
     for (let i = 0; i < 2; i++)
       h.raw.prepare("insert into strikes (season_id, user_id, pair_id, source, at) values (1, 'p8a', 8, 'no_show', ?)").run(sec("2026-11-15T10:00:00Z"));
     const p = (await R.roundSwitchPreview(1, 2, DURING))!;
-    expect(p.leaving.map((l) => [l.pair.pairId, l.reason])).toEqual([[8, "strikes"]]);
-    expect(p.draft.flat().map((x) => x.pairId)).not.toContain(8);
-    expect(p.draft.map((g) => g.length)).toEqual([4, 3]);
-    // Today's switch doesn't see that strike yet.
+    expect(p.leaving).toEqual([]);
+    expect(p.draft.flat().map((x) => x.pairId)).toContain(8);
+    expect(p.draft.map((g) => g.length)).toEqual([4, 4]);
     expect((await R.roundSwitch(1, 2, DURING))!.leaving).toEqual([]);
   });
 
@@ -577,17 +610,15 @@ describe("permanent partner changes at the round switch (#403, D179)", () => {
     expect([...s.changes.keys()].sort()).toEqual([1, 4]);
   });
 
-  it("an old pair that leaves by a 3rd strike: the new pair is placed by the new-pair rules", async () => {
+  it("an old pair with 3 strikes does not auto-leave (#453): the new pair keeps the spot", async () => {
     finishAll();
     finalChange(1, "q");
     for (let i = 0; i < 3; i++)
       h.raw.prepare("insert into strikes (season_id, user_id, pair_id, source, at) values (1, 'p1b', 1, 'deadline', ?)").run(sec("2026-11-30T05:00:00Z"));
     const s = (await R.roundSwitch(1, 2, AFTER))!;
-    expect(s.leaving.map((l) => [l.pair.pairId, l.reason])).toEqual([[1, "strikes"]]);
-    expect(s.origins.get(1)).toEqual({ kind: "new" });
-    expect(s.newPairs.map((n) => [n.pair.pairId, n.rating])).toEqual([[1, 1300]]);
-    // 1A (versenyző, 1600) and Q (kezdő, 1000): 1300, placed by D107f, not in a winner's spot.
-    expect(ids(s.draft)[0]).not.toContain(1);
+    expect(s.leaving).toEqual([]);
+    expect(s.origins.get(1)).toEqual({ kind: "continuing", group: 1, place: 1 });
+    expect(ids(s.draft)[0]).toContain(1);
   });
 
   it("the preview and the real draft put the new pair in the same spot", async () => {

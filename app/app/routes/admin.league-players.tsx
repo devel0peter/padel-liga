@@ -646,7 +646,7 @@ function CancelStrikeDialog({ strike }: { strike: Strike }) {
         <DialogHeader>
           <DialogTitle>Fekete pont törlése: {strike.name}</DialogTitle>
           <DialogDescription>
-            A fekete pont nem számít tovább, a játékos száma eggyel csökken. Ha emiatt 3 alá kerül, a párja a kör végén mégsem esik ki. A törlés a Naplóba kerül az indokkal.
+            A fekete pont nem számít tovább, a játékos száma eggyel csökken. A törlés a Naplóba kerül az indokkal.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2">
@@ -832,8 +832,26 @@ export default function LeaguePlayers({ loaderData }: Route.ComponentProps) {
       {tab === "strikes" && (
         <section className="grid gap-3">
           <p className="max-w-2xl text-sm text-muted-foreground">
-            A pár mindkét játékosa kap egy fekete pontot, ha a határidőig nem próbált egyeztetni, vagy nem jelent meg. A 3.-nál a pár a kör végén kikerül a ligából. Indokolt esetben itt törölheted.
+            A pár mindkét játékosa kap egy fekete pontot, ha a határidőig nem próbált egyeztetni, vagy nem jelent meg. Automatikus kizárás nincs: a 3 vagy több fekete pontos játékosokat kiemeljük, és a Párok fülön kiveheted a párjukat a következő körből (később újra nevezhetnek). Indokolt esetben itt törölheted a pontot.
           </p>
+          {(() => {
+            const flagged = Object.entries(strikeCounts).filter(([, n]) => n >= 3);
+            if (flagged.length === 0) return null;
+            return (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                <p className="m-0 font-semibold text-destructive">
+                  Figyelem: {flagged.length} játékosnak 3 vagy több érvényes fekete pontja van ebben a szezonban.
+                </p>
+                <p className="m-0 mt-1 text-muted-foreground">
+                  Automatikusan nem kerülnek ki a következő körből — a{" "}
+                  <Link to={`/admin/leagues/${slug}/players?tab=pairs`} className="underline">
+                    Párok fülön
+                  </Link>{" "}
+                  dönthetsz arról, hogy kiveszed-e őket a következő körből.
+                </p>
+              </div>
+            );
+          })()}
           {strikes.length === 0 ? (
             <p className="py-8 text-center text-muted-foreground">Nincs fekete pont ebben a szezonban.</p>
           ) : (
@@ -855,6 +873,11 @@ export default function LeaguePlayers({ loaderData }: Route.ComponentProps) {
                     <TableRow key={s.id} className={cn(CARD_ROW, s.cancelledAt && "text-muted-foreground")}>
                       <TableCell className={cn("font-medium", CARD_CELL)}>
                         <PersonLink id={s.userId} name={s.name} />
+                        {(strikeCounts[s.userId] ?? 0) >= 3 && (
+                          <Badge variant="destructive" className="ml-2">
+                            {strikeCounts[s.userId]} fekete pont
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell className={cn("whitespace-nowrap", CARD_CELL)}>
                         <CardLabel>Mikor</CardLabel>

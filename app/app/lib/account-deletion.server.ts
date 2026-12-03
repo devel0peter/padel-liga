@@ -210,7 +210,7 @@ export async function deleteAccount(actorId: string, userId: string, now = new D
   // dissolved are logged as any dissolve.
   // The permanent partner changes the deletion ends, read first for their notices (#402).
   const ending = await changesEndedByDeletion(userId, now);
-  const done = plan.mode === "remove" ? await remove(actorId, userId, email, mail) : await anonymize(actorId, userId, email, mail, now);
+  const done = plan.mode === "remove" ? await remove(actorId, userId, email, mail, now) : await anonymize(actorId, userId, email, mail, now);
   if (done) await tellChangesEnded(ending, userId);
   if (!done) {
     // Something changed since the check: say why from the state now.
@@ -236,7 +236,7 @@ export function deleteOwnAccount(userId: string, now = new Date()): Promise<Dele
 // disappears from the match page and Helyettesek; the pair can ask for
 // someone else); an approval in the meantime stays and fails the delete the
 // same way (restrict).
-async function remove(actorId: string, userId: string, email: string, mail: MailContext): Promise<boolean> {
+async function remove(actorId: string, userId: string, email: string, mail: MailContext, now: Date): Promise<boolean> {
   const theirPairs = db
     .select({ id: pairs.id })
     .from(pairs)
@@ -259,7 +259,7 @@ async function remove(actorId: string, userId: string, email: string, mail: Mail
         ),
       db.delete(matchSubstitutes).where(and(eq(matchSubstitutes.substituteId, userId), ne(matchSubstitutes.status, "approved"))),
       // Its partner changes (#402): no history without a published group.
-      ...partnerChangeDeletion(userId, new Date(), sql`1`),
+      ...partnerChangeDeletion(userId, now, sql`1`),
       db
         .delete(partnerChanges)
         .where(or(eq(partnerChanges.startedBy, userId), eq(partnerChanges.leavingId, userId), eq(partnerChanges.partnerId, userId))),

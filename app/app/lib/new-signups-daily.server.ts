@@ -40,7 +40,13 @@ async function waitingTotals(leagueId: number, now: Date): Promise<{ pairs: numb
     db
       .select({ id: pairs.id })
       .from(pairs)
-      .where(and(eq(pairs.leagueId, leagueId), eq(pairs.status, "active"))),
+      .where(
+        and(
+          eq(pairs.leagueId, leagueId),
+          eq(pairs.status, "active"),
+          sql`not exists (select 1 from ${users} u where u.id in (${pairs.playerA}, ${pairs.playerB}) and u.organizer_only = 1)`,
+        ),
+      ),
     db
       .select({ id: users.id })
       .from(users)
@@ -48,6 +54,7 @@ async function waitingTotals(leagueId: number, now: Date): Promise<{ pairs: numb
         and(
           isNotNull(users.consentAt),
           isNull(users.deletedAt),
+          eq(users.organizerOnly, false),
           memberOf(leagueId, users.id),
           sql`not exists (select 1 from ${pairs} where ${pairs.leagueId} = ${leagueId} and ${pairs.status} = 'active' and (${pairs.playerA} = ${users.id} or ${pairs.playerB} = ${users.id}))`,
         ),

@@ -177,6 +177,15 @@ describe("pairs.server on real SQLite (#97)", () => {
     expect((await P.pairCandidates(DEB)).map((c) => c.id)).toEqual(["s"]);
   });
 
+  it("leaves organizer-only accounts out of pairCandidates and refuses pairing them (#450)", async () => {
+    expect((await P.pairCandidates(GYOR)).map((c) => c.id)).toContain("c");
+    h.raw.exec(`update users set organizer_only = 1 where id = 'c'`);
+    expect((await P.pairCandidates(GYOR)).map((c) => c.id)).not.toContain("c");
+    expect(await P.createPair("o", 1, "c", "d")).toMatchObject({ ok: false });
+    h.raw.exec(`update users set organizer_only = 0 where id = 'c'`);
+    expect((await P.pairCandidates(GYOR)).map((c) => c.id)).toContain("c");
+  });
+
   it("makes both players of a new pair, a partner change's new partner too, members by row (D128)", async () => {
     h.raw.exec(`delete from league_members`);
     // Debrecen's players only through old pairs, with no row yet.

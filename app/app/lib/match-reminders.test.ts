@@ -8,6 +8,8 @@ import {
   isMorningRun,
   isTomorrowRun,
   reminderMessage,
+  resultReminderDue,
+  resultReminderMessage,
   tomorrowDue,
   tomorrowMessage,
   type ReminderMatch,
@@ -200,5 +202,38 @@ describe("digestItems", () => {
   it("nothing to send when everything was read or there was nothing", () => {
     expect(digestItems([item(1, true)])).toBeNull();
     expect(digestItems([])).toBeNull();
+  });
+});
+
+describe("resultReminderDue (#430)", () => {
+  const scheduled = (slot: Date): SchedulingState => ({ status: "scheduled", slot, clubId: null, court: null });
+  const tue18 = at("2026-11-10", 18);
+  const base = { status: "scheduled", state: scheduled(tue18), deadline: DEADLINE };
+
+  it("is due on the 2nd Budapest morning after the agreed time's day, not the 1st", () => {
+    expect(resultReminderDue(base, at("2026-11-10", 20))).toBe(false);
+    expect(resultReminderDue(base, at("2026-11-11", 7))).toBe(false);
+    expect(resultReminderDue(base, at("2026-11-12", 7))).toBe(true);
+    expect(resultReminderDue(base, at("2026-11-13", 7))).toBe(true);
+  });
+
+  it("is not due when a result exists, match is final, withdrawn, open no-show, unscheduled, or after deadline resolution", () => {
+    const thu7 = at("2026-11-12", 7);
+    expect(resultReminderDue({ ...base, status: "result_pending" }, thu7)).toBe(false);
+    expect(resultReminderDue({ ...base, status: "disputed" }, thu7)).toBe(false);
+    expect(resultReminderDue({ ...base, status: "final" }, thu7)).toBe(false);
+    expect(resultReminderDue({ ...base, withdrawn: true }, thu7)).toBe(false);
+    expect(resultReminderDue({ ...base, openNoShow: true }, thu7)).toBe(false);
+    expect(resultReminderDue({ ...base, state: open }, thu7)).toBe(false);
+    // After deadline resolution (Mon 2026-11-30 after resolution hour)
+    expect(resultReminderDue(base, at("2026-11-30", 13))).toBe(false);
+  });
+
+  it("resultReminderMessage links to match page with no names or score", () => {
+    expect(resultReminderMessage({ matchId: 42 })).toEqual({
+      title: "Megvolt a meccsetek?",
+      body: "Írjátok be az eredményt a meccs oldalán.",
+      url: "/matches/42",
+    });
   });
 });

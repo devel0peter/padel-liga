@@ -17,22 +17,33 @@ export type DeadlineResolution = {
   inactive: Side[];
 };
 
-/** The Budapest hour the deadline step runs at, the morning after the deadline (D103). */
-export const RESOLUTION_HOUR = 6;
+/** The Budapest hour the deadline step runs at, the day after the deadline (D103, #454). */
+export const RESOLUTION_HOUR = 12;
 
 /**
- * When the match is resolved: the first 06:00 Budapest after its deadline
- * (Monday morning for a Sunday 23:59 deadline). Until then a late result
- * can still be recorded, and then auto-accept or the organizer settles it.
+ * When the match is resolved and the round closes for players: the first 12:00
+ * Budapest after its deadline (Monday 12:00 for a Sunday 23:59 deadline; an
+ * extended deadline moves the same way). Until then a result for a match played
+ * before the deadline can still be recorded/confirmed and a no-show reported.
  */
 export function resolutionDue(deadline: Date): Date {
   const sameDay = budapestTime(budapestDay(deadline), RESOLUTION_HOUR, 0);
   return sameDay.getTime() > deadline.getTime() ? sameDay : budapestTime(addDays(budapestDay(deadline), 1), RESOLUTION_HOUR, 0);
 }
 
+/** True while players may still enter/confirm a result or report a no-show (until Mon 12:00 Budapest, #454). */
+export function resultWindowOpen(deadline: Date, now: Date): boolean {
+  return now.getTime() < resolutionDue(deadline).getTime();
+}
+
+/** True once the round's result window has closed (from Mon 12:00 Budapest, #454). */
+export function resultWindowClosed(deadline: Date, now: Date): boolean {
+  return now.getTime() >= resolutionDue(deadline).getTime();
+}
+
 /**
  * The matches resolvable at `now` are those whose deadline is before this:
- * the last 06:00 Budapest at or before `now`. The same as
+ * the last 12:00 Budapest at or before `now`. The same as
  * resolutionDue(deadline) <= now, as a bound for a query.
  */
 export function resolutionCutoff(now: Date): Date {

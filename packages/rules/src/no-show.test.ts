@@ -23,8 +23,8 @@ describe("reporting a no-show (spec 8, #33)", () => {
     expect(reportRefusal(scheduled, ms(resolutionDue(deadline), -1))).toBeNull();
   });
 
-  it("closes when the deadline resolution's time comes (Monday 06:00 Budapest)", () => {
-    expect(noShowClosesAt(deadline)).toEqual(new Date("2026-11-30T05:00:00Z"));
+  it("closes when the deadline resolution's time comes (Monday 12:00 Budapest)", () => {
+    expect(noShowClosesAt(deadline)).toEqual(new Date("2026-11-30T11:00:00Z"));
     expect(reportRefusal(scheduled, noShowClosesAt(deadline))).toBe("too_late");
   });
 

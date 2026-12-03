@@ -9,7 +9,7 @@ export type StrikeSource = (typeof STRIKE_SOURCES)[number];
 
 /** The 2nd strike is the warning (an email, spec 13). */
 export const STRIKE_WARNING = 2;
-/** The 3rd strike: the player's pair leaves the league at the end of the phase. */
+/** The 3rd strike: highlighted to organizers, who may manually remove the pair from the next round (#453). */
 export const STRIKE_LIMIT = 3;
 
 export type StrikeRecord = {
@@ -30,20 +30,17 @@ export function strikeCount(strikes: readonly StrikeRecord[], userId: string, se
   return strikeCounts(strikes, seasonId).get(userId) ?? 0;
 }
 
-export type StrikeNotice = "strike" | "warning" | "leaving";
+export type StrikeNotice = "strike" | "warning" | "limit";
 
 /**
- * What a player is told after a strike that brought them to `count` (spec 13):
- * the 1st with the count, the 2nd as the warning (also by email), and that
- * the pair leaves at the end of the phase once a player of the pair has
- * STRIKE_LIMIT (`pairCount`: the pair's highest count, the player's own when
- * left out). A partner change can leave one player at 3 and the other below:
- * the pair leaves, so both are told so, and the warning, which says "one
- * more and you leave", is not sent then.
+ * What a player is told after a strike that brought them to `count` (spec 13, #453):
+ * the 1st with the count, the 2nd as the warning (also by email), and 3+ as the
+ * limit notice. Pairs are no longer automatically removed on the 3rd strike (#453),
+ * so each player's notice follows their own count.
  */
-export function strikeNotice(count: number, pairCount = count): StrikeNotice | null {
+export function strikeNotice(count: number, _pairCount = count): StrikeNotice | null {
   if (count < 1) return null;
-  if (Math.max(count, pairCount) >= STRIKE_LIMIT) return "leaving";
+  if (count >= STRIKE_LIMIT) return "limit";
   if (count < STRIKE_WARNING) return "strike";
   return "warning";
 }
@@ -52,8 +49,8 @@ export function strikeNotice(count: number, pairCount = count): StrikeNotice | n
  * Gives one strike to each player of each grant (a pair's players for one
  * match), in order, on top of `counts` (by the caller's player key, updated
  * in place): each player's new count, and the pair's highest count after
- * the grant, which decides the notice (strikeNotice). The deadline run
- * (deadline.server.ts) and its projection (#362) count with it.
+ * the grant. The deadline run (deadline.server.ts) and its projection (#362)
+ * count with it.
  */
 export function applyStrikes(
   counts: Map<string, number>,
@@ -71,11 +68,19 @@ export function applyStrikes(
 }
 
 /**
- * The pairs that leave at the round switch (spec 8 and 10, removed by #35
- * after promotion and relegation): those with a player at STRIKE_LIMIT or
- * more strikes this season. Recomputed from the counts, so a cancelled
- * strike takes a pair off the list again.
+ * Pairs with at least one player at STRIKE_LIMIT (3) or more live strikes this
+ * season: highlighted to organizers so they can decide whether to warn or
+ * manually remove the pair from the next round (#453).
  */
-export function pairsLeaving<P extends { players: readonly string[] }>(pairs: readonly P[], counts: ReadonlyMap<string, number>): P[] {
+export function pairsAtStrikeLimit<P extends { players: readonly string[] }>(pairs: readonly P[], counts: ReadonlyMap<string, number>): P[] {
   return pairs.filter((p) => p.players.some((id) => (counts.get(id) ?? 0) >= STRIKE_LIMIT));
+}
+
+/**
+ * Automatic 3-strike removal at the round switch was turned off (#453, D190):
+ * pairs with 3+ strikes stay in the next round by default unless the organizer
+ * removes them manually. Always returns [].
+ */
+export function pairsLeaving<P extends { players: readonly string[] }>(_pairs: readonly P[], _counts: ReadonlyMap<string, number>): P[] {
+  return [];
 }

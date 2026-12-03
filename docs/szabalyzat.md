@@ -89,11 +89,15 @@ A részleteket lent találod.
 - Vitás esetben a szervező dönt.
 
 ## 5. Ha elmarad a meccs
-A határidő (a kör vége) lejártakor a rendszer automatikusan dönt:
+A meccseket a kör határidejéig (**vasárnap 23:59**) lehet lejátszani. A határidő előtt lejátszott meccsek eredményét még **hétfő 12:00-ig** lehet beírni, megerősíteni, illetve eddig lehet „Nem jöttek el” bejelentést tenni.
+
+**Hétfő 12:00-kor** a kör lezárul a játékosok számára, és a rendszer automatikusan lezárja a kört:
+- **Függőben lévő eredmény:** ha az egyik pár beírta az eredményt, de a másik még nem válaszolt, hétfő 12:00-kor magától elfogadjuk (akkor is, ha a 48 óra még nem telt le). A vitatott eredményekről a szervező dönt a következő kör közzététele előtt.
 - **Csak az egyik pár próbált egyeztetni:** ők nyernek, 6:0, 6:0 eredménnyel (a győri 1. körben 4:0, 4:0).
-- **Mindkét pár próbált, de nem jutottak megegyezésre:** a meccs elmarad, egyik pár sem kap pontot, és az Élő-pontok sem változnak. Ha az egyeztetés alapján egyértelmű, hogy az egyik pár akadályozta a meccset, a szervező a másik párnak ítélheti a győzelmet.
+- **Mindkét pár próbált, de nem jutottak megegyezésre (vagy volt megbeszélt időpont, de nem írtatok be eredményt 12:00-ig):** a meccs elmarad, egyik pár sem kap pontot, és az Élő-pontok sem változnak. Ha az egyeztetés alapján egyértelmű, hogy az egyik pár akadályozta a meccset, a szervező a másik párnak ítélheti a győzelmet.
 - **Egyik pár sem próbált egyeztetni:** mindkét pár vereséget kap, 0:6, 0:6 eredménnyel (a győri 1. körben 0:4, 0:4).
 - **Megbeszélt időpontban az egyik pár nem jelent meg:** a megjelent pár jelzi, a szervező megerősíti, és a megjelent pár nyer.
+- **Hétfő 12:00 után** játékos már nem tud eredményt beírni. Egyértelmű hiba esetén a szervező utólag javíthatja a meccs eredményét, de a már kihirdetett következő kör csoportbeosztását emiatt nem vágjuk újra.
 
 **Egyeztetésnek számít**, ha a meccs oldalán megnyomod az „SMS mindenkinek” vagy az „E-mail mindenkinek” gombot, ha időpontokat ajánlotok, vagy ha rögzítitek vagy megerősítitek a megbeszélt időpontot. Ha az időpont fix lett (megerősítve vagy magától), mindkét pár próbált egyeztetni.
 
@@ -107,7 +111,7 @@ Minden egyeztetési lépést naplózunk, ez alapján dönt a rendszer.
 - Nem jár fekete pont, ha mindkét pár próbált egyeztetni, de nem jutottatok megegyezésre.
 - A fekete pont a játékosé, párcserénél is veled marad. Minden szezon elején nullázódik.
 - A **második** fekete pontnál figyelmeztetést küldünk.
-- A **harmadiknál** a párotok a kör végén kikerül a ligából. Az addigi eredmények megmaradnak. A párod új párral folytathatja. A következő szezonra ugyanúgy nevezhettek, mint bárki más.
+- A fekete pontokat indoklással együtt a szervező látja (a 3 vagy több fekete pontos játékosok kiemelve jelennek meg). Automatikus kizárás nincs: tartós inaktivitás esetén a szervező dönthet úgy, hogy kiveszi a párt a következő körből, de ez nem szezonra szóló kizárás — egy későbbi körre újra nevezhettek.
 - Indokolt esetben (betegség, a klub lemondta a pályát) a szervező törölheti a fekete pontot.
 
 ## 6. Sorrend a csoportban
@@ -129,7 +133,7 @@ Ha minden lépés után is holtverseny marad, a csoportbeosztás sorrendje dönt
 - Az első helyezett egy csoporttal feljebb lép, az utolsó (4 páros csoportban a negyedik, 3 párosban a harmadik) egy csoporttal lejjebb kerül.
 - A legfelső csoportból nincs feljutás, a legalsóból nincs kiesés.
 - **A liga első szezonjának első köre után gyorsabb a mozgás**, mert a kezdő beosztás még csak a saját becsléseteken alapul: két 4 páros csoport között 2-2 pár cserél helyet. Vagyis az első két helyezett feljebb lép, a harmadik és a negyedik lejjebb kerül. Ha a határ egyik oldalán 3 páros csoport van, ott ilyenkor is csak 1-1 pár cserél. Utána újra csak az első lép feljebb és az utolsó kerül lejjebb.
-- **Állandó partnercsere után** az új pár a régi pár helyét kapja meg: ha a régi pár megnyerte a csoportját, az új pár egy csoporttal feljebb kezd, ha utolsó lett, egy csoporttal lejjebb. Ha a régi pár 3 fekete pont miatt esik ki, az új párt új párként soroljuk be. Ha a maradó játékos a „Nem folytatom” gombot nyomja meg, a pár kilép a kör végén, és a csere nem jön létre.
+- **Állandó partnercsere után** az új pár a régi pár helyét kapja meg: ha a régi pár megnyerte a csoportját, az új pár egy csoporttal feljebb kezd, ha utolsó lett, egy csoporttal lejjebb. Ha a maradó játékos a „Nem folytatom” gombot nyomja meg, a pár kilép a kör végén, és a csere nem jön létre.
 - **Új párok a szezon közben** (később nevezők, a szervező párcseréje után és visszatérők):
   - Ha szezon közben csatlakozol, vagy szünet után visszatérsz, a szinted (ha már játszottál, az Élő-pontod) szerinti divízió legalsó csoportjába kerülsz. Ha ott nincs hely, onnan lefelé a csoportok leggyengébb párja egy csoporttal lejjebb kerül.
   - A beosztást a kör indulása előtt a szervező átnézi.

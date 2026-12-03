@@ -21,7 +21,7 @@ export async function leaguePlayerRows(league: { id: number }, now = new Date())
     db
       .select({ id: users.id, name: users.name, level: users.level, phone: users.phone, email: users.email })
       .from(users)
-      .where(and(isNotNull(users.consentAt), isNull(users.deletedAt), memberOf(league.id, users.id)))
+      .where(and(isNotNull(users.consentAt), isNull(users.deletedAt), eq(users.organizerOnly, false), memberOf(league.id, users.id)))
       .orderBy(asc(users.name), asc(users.id)),
     db
       .select({ id: pairs.id, a: pairs.playerA, b: pairs.playerB })

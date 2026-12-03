@@ -33,6 +33,8 @@ import {
   matchAgreedTime,
   matchProposal,
   matchResult,
+  matchResultNudge,
+  matchResultReminder,
   matchTomorrow,
   newSignupsDaily,
   pairCreated,
@@ -320,10 +322,27 @@ export async function queueRoundExtended(
 export type ReminderEmail =
   | { kind: "match_digest"; toEmail: string; input: Parameters<typeof dailyDigest>[0] }
   | { kind: "match_tomorrow"; toEmail: string; input: Parameters<typeof matchTomorrow>[0] }
+  | { kind: "match_result_reminder"; toEmail: string; input: Parameters<typeof matchResultReminder>[0] }
+  | { kind: "match_result_nudge_sun"; toEmail: string; input: Omit<Parameters<typeof matchResultNudge>[0], "kind"> }
+  | { kind: "match_result_nudge_mon"; toEmail: string; input: Omit<Parameters<typeof matchResultNudge>[0], "kind"> }
   | { kind: "strike_warning"; toEmail: string; input: Parameters<typeof strikeWarning>[0] };
 
-const reminderEmail = (m: ReminderEmail): Email =>
-  m.kind === "match_digest" ? dailyDigest(m.input) : m.kind === "match_tomorrow" ? matchTomorrow(m.input) : strikeWarning(m.input);
+const NEEDS_UNSUBSCRIBE = new Set<ReminderEmail["kind"]>(["match_result_reminder", "match_result_nudge_sun", "match_result_nudge_mon"]);
+
+async function buildReminderMessage(m: ReminderEmail, secret: string): Promise<NewMessage> {
+  if (m.kind === "match_result_reminder") {
+    const url = unsubscribeUrl(SITE_URL, await unsubscribeToken(m.toEmail, secret));
+    return { kind: m.kind, toEmail: m.toEmail, headers: unsubscribeHeaders(url), ...matchResultReminder(m.input, url) };
+  }
+  if (m.kind === "match_result_nudge_sun" || m.kind === "match_result_nudge_mon") {
+    const url = unsubscribeUrl(SITE_URL, await unsubscribeToken(m.toEmail, secret));
+    const kind = m.kind === "match_result_nudge_sun" ? "sun" : "mon";
+    return { kind: m.kind, toEmail: m.toEmail, headers: unsubscribeHeaders(url), ...matchResultNudge({ ...m.input, kind }, url) };
+  }
+  const email: Email =
+    m.kind === "match_digest" ? dailyDigest(m.input) : m.kind === "match_tomorrow" ? matchTomorrow(m.input) : strikeWarning(m.input);
+  return { kind: m.kind, toEmail: m.toEmail, ...email };
+}
 
 // Returned as insert statements for the cron's own D1 batch (#183):
 // stored together with the job's records of what it sent, and sent by the
@@ -336,17 +355,18 @@ export async function reminderEmailInserts(batches: ReminderEmail[][]): Promise<
   if (messages.length === 0) return batches.map(() => []);
   const suppressed = await suppressedSet();
   const off = messages.some((m) => followsEmailSwitch(m.kind)) ? await emailSwitchedOff() : new Set<string>();
+  const secret = messages.some((m) => NEEDS_UNSUBSCRIBE.has(m.kind)) ? emailSecret() : "";
   const wanted = (m: ReminderEmail) =>
     toSomeone(m) && !suppressed.has(m.toEmail.toLowerCase()) && (!followsEmailSwitch(m.kind) || !off.has(m.toEmail.toLowerCase()));
-  return batches.map((list) => {
-    const queued = list
-      .filter(wanted)
-      .map((m): NewMessage => ({ kind: m.kind, toEmail: m.toEmail, ...reminderEmail(m) }));
-    const statements: BatchItem<"sqlite">[] = [];
-    for (let i = 0; i < queued.length; i += INSERT_CHUNK)
-      statements.push(db.insert(emailMessages).values(queued.slice(i, i + INSERT_CHUNK).map(messageValues)));
-    return statements;
-  });
+  return Promise.all(
+    batches.map(async (list) => {
+      const queued = await Promise.all(list.filter(wanted).map((m) => buildReminderMessage(m, secret)));
+      const statements: BatchItem<"sqlite">[] = [];
+      for (let i = 0; i < queued.length; i += INSERT_CHUNK)
+        statements.push(db.insert(emailMessages).values(queued.slice(i, i + INSERT_CHUNK).map(messageValues)));
+      return statements;
+    }),
+  );
 }
 
 // SEND_NOW_MAX (budget.ts): one deliver() call, a handful of D1 queries and

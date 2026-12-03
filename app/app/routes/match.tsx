@@ -864,6 +864,12 @@ export default function MatchRoute({ loaderData: m, actionData }: Route.Componen
             </Panel>
           )}
 
+          {m.roundClosed && r.status === "none" && (
+            <Panel title="Eredmény" id="eredmeny">
+              <p className="text-sm text-muted-foreground">A kör lezárult, az eredményt hétfő 12:00-ig lehetett beírni.</p>
+            </Panel>
+          )}
+
           {recordMain && (
             <Panel title="Eredmény rögzítése" description="Lejátszottátok? Írjátok be, mi lett. A másik pár megerősíti." tone="main" id="eredmeny">
               <RecordResult key={`r${keyed}`} m={m} feedback={result} primary>

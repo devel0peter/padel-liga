@@ -77,7 +77,7 @@ export async function leagueWaitingList(leagueId: number, now = new Date()): Pro
       .from(pairs)
       .innerJoin(playerA, eq(playerA.id, pairs.playerA))
       .innerJoin(playerB, eq(playerB.id, pairs.playerB))
-      .where(and(eq(pairs.leagueId, leagueId), eq(pairs.status, "active")))
+      .where(and(eq(pairs.leagueId, leagueId), eq(pairs.status, "active"), eq(playerA.organizerOnly, false), eq(playerB.organizerOnly, false)))
       .orderBy(desc(pairs.createdAt)),
     db
       .select({
@@ -95,6 +95,7 @@ export async function leagueWaitingList(leagueId: number, now = new Date()): Pro
         and(
           isNotNull(users.consentAt),
           isNull(users.deletedAt),
+          eq(users.organizerOnly, false),
           memberOf(leagueId, users.id),
           sql`not exists (select 1 from ${pairs} where ${pairs.leagueId} = ${leagueId} and ${pairs.status} = 'active' and (${pairs.playerA} = ${users.id} or ${pairs.playerB} = ${users.id}))`,
           sql`not ${committedPartner(leagueId, sql`${users.id}`)}`,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyStrikes, pairsLeaving, STRIKE_LIMIT, STRIKE_WARNING, strikeCount, strikeCounts, strikeNotice, type StrikeRecord } from "./strikes";
+import { applyStrikes, pairsAtStrikeLimit, pairsLeaving, STRIKE_LIMIT, STRIKE_WARNING, strikeCount, strikeCounts, strikeNotice, type StrikeRecord } from "./strikes";
 
 describe("applyStrikes (spec 8, 13)", () => {
   it("adds one per player in order, updating the counts, with the pair's highest count after each grant", () => {
@@ -66,42 +66,43 @@ describe("strikeCounts (spec 8, #294)", () => {
   });
 });
 
-describe("strikeNotice (spec 13)", () => {
-  it("1st: a notice with the count; 2nd: the warning; 3rd and on: the pair leaves", () => {
+describe("strikeNotice (spec 13, #453)", () => {
+  it("1st: a notice with the count; 2nd: the warning; 3rd and on: limit notice (no auto-removal)", () => {
     expect(strikeNotice(0)).toBeNull();
     expect(strikeNotice(1)).toBe("strike");
     expect(strikeNotice(STRIKE_WARNING)).toBe("warning");
-    expect(strikeNotice(STRIKE_LIMIT)).toBe("leaving");
-    expect(strikeNotice(4)).toBe("leaving");
+    expect(strikeNotice(STRIKE_LIMIT)).toBe("limit");
+    expect(strikeNotice(4)).toBe("limit");
   });
 
-  it("the pair leaves when the partner has 3 (a partner change): both are told so, no warning", () => {
-    expect(strikeNotice(1, STRIKE_LIMIT)).toBe("leaving");
-    expect(strikeNotice(STRIKE_WARNING, 4)).toBe("leaving");
+  it("each player's notice follows their own count even when the partner has 3 (#453)", () => {
+    expect(strikeNotice(1, STRIKE_LIMIT)).toBe("strike");
+    expect(strikeNotice(STRIKE_WARNING, 4)).toBe("warning");
     expect(strikeNotice(1, STRIKE_WARNING)).toBe("strike");
     expect(strikeNotice(STRIKE_WARNING, 1)).toBe("warning");
     expect(strikeNotice(0, STRIKE_LIMIT)).toBeNull();
   });
 });
 
-describe("pairsLeaving (spec 8, 10)", () => {
+describe("pairsAtStrikeLimit and pairsLeaving (spec 8, 10, #453)", () => {
   const pairs = [
     { id: 1, players: ["a1", "a2"] },
     { id: 2, players: ["b1", "b2"] },
     { id: 3, players: ["c1", "c2"] },
   ];
 
-  it("a pair with a player at the 3rd strike is flagged to leave; 2 strikes are not enough", () => {
+  it("pairsAtStrikeLimit flags pairs with 3+ strikes for organizers, while pairsLeaving returns [] (no auto-removal)", () => {
     const counts = new Map([
       ["a2", 3],
       ["b1", 2],
       ["b2", 2],
     ]);
-    expect(pairsLeaving(pairs, counts).map((p) => p.id)).toEqual([1]);
+    expect(pairsAtStrikeLimit(pairs, counts).map((p) => p.id)).toEqual([1]);
+    expect(pairsLeaving(pairs, counts)).toEqual([]);
   });
 
-  it("a cancelled 3rd strike takes the pair off the list", () => {
+  it("a cancelled 3rd strike takes the pair off pairsAtStrikeLimit", () => {
     const list = [s("a1"), s("a1"), s("a1", 1, true)];
-    expect(pairsLeaving(pairs, strikeCounts(list, 1))).toEqual([]);
+    expect(pairsAtStrikeLimit(pairs, strikeCounts(list, 1))).toEqual([]);
   });
 });

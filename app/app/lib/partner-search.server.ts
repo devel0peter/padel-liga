@@ -126,7 +126,7 @@ export async function leagueSeekers(league: { id: number }): Promise<Seeker[]> {
     .select({ id: users.id, name: users.name, level: users.level, phone: users.phone, since: partnerSearches.updatedAt })
     .from(users)
     .innerJoin(partnerSearches, and(eq(partnerSearches.userId, users.id), eq(partnerSearches.leagueId, league.id), eq(partnerSearches.seeking, true)))
-    .where(and(isNotNull(users.consentAt), memberOf(league.id, users.id), unpaired(league.id, users.id)));
+    .where(and(isNotNull(users.consentAt), eq(users.organizerOnly, false), memberOf(league.id, users.id), unpaired(league.id, users.id)));
   return rows
     .map((u) => ({ id: u.id, name: u.name, level: u.level ?? "", phone: formatPhone(u.phone), since: u.since }))
     .sort((a, b) => levelRank(a.level) - levelRank(b.level) || a.since.getTime() - b.since.getTime() || a.name.localeCompare(b.name, "hu"));
@@ -186,7 +186,7 @@ export async function partnerFinder(user: Pick<User, "id" | "consentAt">, league
     eq(partnerSearches.seeking, true),
     eq(partnerSearches.listed, true),
   );
-  const who = and(isNotNull(users.consentAt), isNull(users.deletedAt), memberOf(leagueId, users.id), unpaired(leagueId, users.id));
+  const who = and(isNotNull(users.consentAt), isNull(users.deletedAt), eq(users.organizerOnly, false), memberOf(leagueId, users.id), unpaired(leagueId, users.id));
   const base = { id: users.id, name: users.name, level: users.level, elo: users.elo, since: partnerSearches.updatedAt };
   // Contact data is selected only for a listed viewer.
   const rows = search.listed

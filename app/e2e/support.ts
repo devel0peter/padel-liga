@@ -228,15 +228,31 @@ export async function registerAll(browser: Browser, players: Player[]): Promise<
 
 // One read-only query against the suite's local D1 (never the developer's).
 // It starts a second local runtime on the dev server's state dir: fine for a
-// read, and the only way to see rows no page shows (matches).
+// read, and the only way to see rows no page shows (matches). Retries briefly
+// on transient SQLite/wrangler contention (e.g. right after a spec's writes)
+// and surfaces stderr if it still fails.
 export function d1(select: string): Record<string, unknown>[] {
   if (!/^\s*select\b/i.test(select)) throw new Error("d1() only reads.");
-  const out = execFileSync("npx", ["--no-install", ...wranglerLocal(["d1", "execute", "DB", "--json", "--command", select])], {
-    cwd: APP_DIR,
-    env: { ...process.env, FORCE_COLOR: "0" },
-    stdio: ["ignore", "pipe", "ignore"],
-  }).toString();
-  return (JSON.parse(out) as { results: Record<string, unknown>[] }[])[0].results;
+  const args = ["--no-install", ...wranglerLocal(["d1", "execute", "DB", "--json", "--command", select])];
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const out = execFileSync("npx", args, {
+        cwd: APP_DIR,
+        env: { ...process.env, FORCE_COLOR: "0" },
+        stdio: ["ignore", "pipe", "pipe"],
+      }).toString();
+      return (JSON.parse(out) as { results: Record<string, unknown>[] }[])[0].results;
+    } catch (e) {
+      if (attempt >= 3) {
+        const err = e as Error & { stderr?: Buffer | string };
+        const stderr = err.stderr?.toString().trim();
+        if (stderr) err.message = `${err.message}\n${stderr}`;
+        throw err;
+      }
+      Atomics.wait(wait, 0, 0, 250 * attempt);
+    }
+  }
 }
 
 // One fixture insert into the suite's local D1, for a row no page can make

@@ -1,6 +1,6 @@
 import { data } from "react-router";
 
-import { can, type Actor, type Permission } from "./permissions";
+import { can, isAdminOnlyPermission, type Actor, type Permission } from "./permissions";
 import { getSession, requireUser, type SessionData } from "./session.server";
 
 // The one guard for admin pages: the admin layout's middleware calls it with
@@ -20,6 +20,6 @@ export async function getActor(request: Request): Promise<Actor | null> {
 export async function requirePermission(request: Request, permission: Permission): Promise<Actor> {
   await requireUser(request);
   const actor = toActor((await getSession(request))!);
-  if (!can(actor, permission)) throw data({ forbidden: true }, { status: 403 });
+  if (!can(actor, permission)) throw data({ forbidden: true, adminOnly: isAdminOnlyPermission(permission) }, { status: 403 });
   return actor;
 }

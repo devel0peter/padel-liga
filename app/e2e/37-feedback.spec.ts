@@ -24,6 +24,7 @@ async function send(page: Page | Locator, kind: string, message: string) {
 test("a logged-in player sends a bug report from the sidebar", async ({ browser }) => {
   const { context, page } = await as(browser, PAIRS.p1[0]);
   await visit(page, "/notifications?from=e2e");
+  await expect(page.locator("[data-sidebar=sidebar]").getByLabel(/^Verzió: /)).toHaveText("dev");
   // A dialog over the page (#444): the address doesn't change.
   await page.locator("[data-sidebar=sidebar]").getByRole("button", { name: "Visszajelzés", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Visszajelzés küldése" });
@@ -34,8 +35,8 @@ test("a logged-in player sends a bug report from the sidebar", async ({ browser 
   await expect(dialog).toContainText("hello@padelparbaj.hu");
   await send(dialog, "Hibát találtam", BUG);
   await expect(page.getByRole("dialog", { name: "Köszi, megkaptuk!" })).toBeVisible();
-  expect(d1(`select kind, page, device, browser, user_id is not null as account from feedback where message = '${BUG}'`)).toEqual([
-    { kind: "bug", page: "/notifications", device: "desktop", browser: "Chrome", account: 1 },
+  expect(d1(`select kind, page, device, browser, app_version, user_id is not null as account from feedback where message = '${BUG}'`)).toEqual([
+    { kind: "bug", page: "/notifications", device: "desktop", browser: "Chrome", app_version: "dev", account: 1 },
   ]);
   await page.getByRole("button", { name: "Bezárom" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -47,6 +48,7 @@ test("a visitor sends an idea from a public page's footer; the 31st in an hour i
   const context = await browser.newContext();
   const page = await context.newPage();
   await visit(page, "/rules");
+  await expect(page.getByRole("contentinfo").getByLabel(/^Verzió: /)).toHaveText("dev");
   await page.getByRole("contentinfo").getByRole("button", { name: "Visszajelzés", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Visszajelzés küldése" });
   await send(dialog, "Ötletem van", IDEA);

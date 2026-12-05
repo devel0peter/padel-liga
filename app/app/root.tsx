@@ -86,7 +86,10 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  if (isRouteErrorResponse(error) && error.status === 403) return <Forbidden />;
+  if (isRouteErrorResponse(error) && error.status === 403) {
+    const adminOnly = Boolean((error.data as { adminOnly?: boolean } | null)?.adminOnly);
+    return <Forbidden adminOnly={adminOnly} />;
+  }
   let message = "Hoppá!";
   let details = "Váratlan hiba történt.";
   let stack: string | undefined;

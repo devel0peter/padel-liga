@@ -1,22 +1,22 @@
 import { reactRouter } from "@react-router/dev/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 
-// The build's short commit hash, stored with feedback as the app version
-// (lib/app-version.ts, spec 19). CI has GITHUB_SHA; elsewhere git, else none.
-function appVersion(): string {
-  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
+import { resolveAppVersion } from "./app/lib/app-version";
+
+function readPackageVersion(): string | undefined {
   try {
-    return execSync("git rev-parse --short=7 HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    const raw = readFileSync(new URL("../package.json", import.meta.url), "utf8");
+    return (JSON.parse(raw) as { version?: string }).version;
   } catch {
-    return "";
+    return undefined;
   }
 }
 
-export default defineConfig({
-  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
+export default defineConfig(({ command }) => ({
+  define: { __APP_VERSION__: JSON.stringify(resolveAppVersion({ command, pkgVersion: readPackageVersion() })) },
   plugins: [
     cloudflare({
       viteEnvironment: { name: "ssr" },
@@ -30,4 +30,4 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
-});
+}));

@@ -27,6 +27,9 @@ export default function AdminSection() {
 // 403 from a child loader or action; a 403 from the middleware reaches the
 // root error boundary instead (it runs before any loader).
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  if (isRouteErrorResponse(error) && error.status === 403) return <Forbidden />;
+  if (isRouteErrorResponse(error) && error.status === 403) {
+    const adminOnly = Boolean((error.data as { adminOnly?: boolean } | null)?.adminOnly);
+    return <Forbidden adminOnly={adminOnly} />;
+  }
   throw error;
 }

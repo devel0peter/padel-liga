@@ -19,7 +19,7 @@ test("Felhasználók: status chips and, for the Admin, the last login", async ({
   // The phone number, tap to call (D126).
   await expect(row.getByRole("link", { name: "+36 30 123 4567" }).first()).toHaveAttribute("href", "tel:+36301234567");
   // Logged in during the walkthrough: a date, not the dash.
-  await expect(row.getByRole("cell").nth(6)).toHaveText(/^\d{4}\. \d{2}\. \d{2}\. \d{2}:\d{2}$/);
+  await expect(row.getByRole("cell").nth(3)).toHaveText(/^\d{4}\. \d{2}\. \d{2}\. \d{2}:\d{2}$/, { useInnerText: true });
 
   // Sándor Ákos lost his pair in step 14 and has none since.
   const akos = WAITING_SOLOS[1];

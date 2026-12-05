@@ -58,8 +58,15 @@ describe("/admin/users", () => {
     expect(page.users.find((u) => u.id === "b")?.phone).toBe("");
   });
 
-  it("is for the Admin only: a Szervező gets 403", async () => {
-    expect(await status(R.loader(args(get(await cookieFor("szervezo", "player", 1)))))).toBe(403);
+  it("is for the Admin only: a Szervező gets 403 with adminOnly flag", async () => {
+    let caught: any;
+    try {
+      await R.loader(args(get(await cookieFor("szervezo", "player", 1))));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught?.init?.status ?? caught?.status).toBe(403);
+    expect(caught?.data?.adminOnly).toBe(true);
   });
 
   it("shows the Admin each account's status and last login", async () => {

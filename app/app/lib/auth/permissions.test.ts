@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { adminHome, appNav, can, navLeagues, roleLabel, type Actor, type Permission } from "./permissions";
+import { adminHome, appNav, can, isAdminOnlyPermission, navLeagues, roleLabel, type Actor, type Permission } from "./permissions";
 
 const gyor = { id: 1, slug: "gyor", city: "gyor", name: "Padelpárbaj Győr" };
 const debrecen = { id: 2, slug: "debrecen", city: "debrecen", name: "Padelpárbaj Debrecen" };
@@ -189,5 +189,14 @@ describe("sidebar", () => {
   it("shows a player only the app home, Ligáim (#394) and notifications: no Párom, the pair is in Profil (D141)", () => {
     expect(appNav(player, navLeagues(player, [gyor])).map((s) => s.items.map((i) => i.to))).toEqual([["/home", "/leagues", "/notifications"]]);
     expect(adminHome(player)).toBeNull();
+  });
+
+  it("distinguishes admin-only permissions from organizer-accessible ones for the 403 page (#343)", () => {
+    for (const p of platformOnly) expect(isAdminOnlyPermission(p)).toBe(true);
+    expect(isAdminOnlyPermission({ kind: "clubs.manage" })).toBe(true);
+    expect(isAdminOnlyPermission({ kind: "clubs.manage", city: "gyor" })).toBe(false);
+    expect(isAdminOnlyPermission({ kind: "league.manage", league: "gyor" })).toBe(false);
+    expect(isAdminOnlyPermission({ kind: "admin.enter" })).toBe(false);
+    expect(isAdminOnlyPermission({ kind: "app.enter" })).toBe(false);
   });
 });

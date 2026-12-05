@@ -536,18 +536,23 @@ export function matchTomorrow(input: { to: string; opponents: string; matchId: n
 }
 
 // One reminder to enter the result on the 2nd Budapest morning after the
-// match's agreed time passed without one (#430). Names nobody else and shows
-// no other player's email or phone. Includes an unsubscribe link.
-export function matchResultReminder(input: { to: string; matchId: number }, unsubscribeUrl: string): Email {
+// match's agreed time passed without one (#430, #462). Impersonal sender/signature
+// (`Padelpárbaj`), shows agreed time and opponents' names (plain text), no other
+// player's email or phone, and instructs not to reply with the result by email.
+export function matchResultReminder(
+  input: { to: string; opponents: string; slot: Date; matchId: number },
+  unsubscribeUrl: string,
+): Email {
   const link = `${SITE_URL}/matches/${input.matchId}`;
   return buildPlain(
     `Megvolt a meccsetek? – ${SITE_NAME}`,
     [
       input.to ? `Szia ${input.to}!` : "Szia!",
-      "Megvolt a meccsetek? Írjátok be az eredményt a meccs oldalán.",
-      "A meccs oldala:",
+      `A ${formatDeadline(input.slot)}-ra megbeszélt meccsetek (${input.opponents} ellen) időpontja elmúlt, és még nincs beírva az eredmény.`,
+      "Írjátok be az eredményt a meccs oldalán – ha pedig elmaradt a meccs, ott tudjátok jelezni:",
       link,
-      SIGNATURE,
+      "Ez egy automatikus értesítés – az eredményt ne válaszlevélben küldd, hanem a fenti linken írd be.",
+      SITE_NAME,
     ],
     [link],
     footer(

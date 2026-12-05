@@ -451,3 +451,41 @@ describe("bulk mail after the response", () => {
     ]);
   });
 });
+
+describe("match_result_reminder outbox (#462, #459)", () => {
+  beforeEach(() => {
+    h.raw = migratedDatabase();
+    h.raw.exec("insert or replace into cities (slug, name, listed) values ('gyor', 'Győr', 1)");
+    h.raw.exec(
+      "insert into leagues (id, city, slug, name, contact_name, contact_email) values (1, 'gyor', 'gyor', 'Padelpárbaj Győr', 'Péter, Padelpárbaj', 'hello@padelparbaj.hu')",
+    );
+    h.raw.exec(`insert into users (id, email, name) values ('u1', 'anna@x.hu', 'Nagy Anna'), ('u2', 'off@x.hu', 'Kikapcsolt'), ('u3', 'bounced@x.hu', 'Bounced')`);
+    h.raw.exec(`insert into notification_opt_outs (user_id, kind) values ('u2', 'channel:email')`);
+    h.raw.exec(`insert into email_suppressions (email, reason) values ('bounced@x.hu', 'bounced')`);
+    h.sent = [];
+  });
+
+  it("queues with Auto-Submitted + List-Unsubscribe and delivers with impersonal Padelpárbaj sender, respecting switches & suppressions", async () => {
+    const slot = new Date("2026-12-01T17:00:00Z");
+    const count = await O.queueMatchResultReminders([
+      { toEmail: "anna@x.hu", input: { to: "Anna", opponents: "Kiss Cecil és Tóth Dóra", slot, matchId: 14 } },
+      { toEmail: "off@x.hu", input: { to: "Kikapcsolt", opponents: "Kiss Cecil és Tóth Dóra", slot, matchId: 14 } },
+      { toEmail: "bounced@x.hu", input: { to: "Bounced", opponents: "Kiss Cecil és Tóth Dóra", slot, matchId: 14 } },
+      { toEmail: "deleted@deleted.invalid", input: { to: "Törölt", opponents: "Kiss Cecil és Tóth Dóra", slot, matchId: 14 } },
+    ]);
+    expect(count).toBe(1);
+    await settleBackground();
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toMatchObject({
+      to: "anna@x.hu",
+      fromName: "Padelpárbaj",
+      replyTo: undefined,
+    });
+    expect(h.sent[0].headers["Auto-Submitted"]).toBe("auto-generated");
+    expect(h.sent[0].headers["List-Unsubscribe"]).toContain("https://padelparbaj.hu/unsubscribe");
+    expect(h.sent[0].text).toContain("https://padelparbaj.hu/matches/14");
+    expect(h.sent[0].text).toContain("Kiss Cecil és Tóth Dóra ellen");
+    expect(h.sent[0].text).toContain("Ez egy automatikus értesítés – az eredményt ne válaszlevélben küldd, hanem a fenti linken írd be.");
+  });
+});
+

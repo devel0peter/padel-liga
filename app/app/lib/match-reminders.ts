@@ -126,6 +126,24 @@ export function resultReminderDue(m: ResultReminderMatch, now: Date): boolean {
   return budapestDay(now) >= addDays(budapestDay(m.state.slot), 2);
 }
 
+export const MANUAL_RESULT_REMINDER_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Whether an organizer can manually trigger a result reminder for this match (#459):
+ * agreed slot has started, no result recorded yet, neither pair withdrawn, no
+ * open "Nem jöttek el" report, and deadline resolution has not run yet.
+ */
+export function manualResultReminderEligible(m: ResultReminderMatch, now: Date): boolean {
+  if (m.withdrawn || m.openNoShow) return false;
+  if (!UNPLAYED.includes(m.status) || m.state.status !== "scheduled") return false;
+  if (now.getTime() >= resolutionDue(m.deadline).getTime()) return false;
+  return m.state.slot.getTime() <= now.getTime();
+}
+
+export function manualResultReminderInCooldown(lastSentAt: Date | null, now: Date): boolean {
+  return lastSentAt !== null && now.getTime() - lastSentAt.getTime() < MANUAL_RESULT_REMINDER_COOLDOWN_MS;
+}
+
 export type ResultNudgeKind = "match_result_nudge_sun" | "match_result_nudge_mon";
 
 /**

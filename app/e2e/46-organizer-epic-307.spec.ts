@@ -4,7 +4,7 @@
 // Levelek (#387, #388), Beállítások (#436, #384, #389, #390), Súgó (#386).
 import { expect, test } from "@playwright/test";
 
-import { ORGANIZER, as, content, seasonPath, visit } from "./support";
+import { ORGANIZER, PAIRS, as, content, seasonPath, visit } from "./support";
 
 test("46. organizer Epic #307 hub pages load cleanly with no email leaks", async ({ browser }) => {
   const { context, page } = await as(browser, ORGANIZER.email);
@@ -22,10 +22,11 @@ test("46. organizer Epic #307 hub pages load cleanly with no email leaks", async
   await visit(page, "/admin/leagues/minta/disputes?tab=closed");
   await expect(content(page)).not.toContainText("@example.test");
 
-  // Játékosok → Várakozók & Fekete pontok
+  // Játékosok → Várakozók & Fekete pontok (#458: waiting tab now shows mailto links and drops old no-email text)
   await visit(page, "/admin/leagues/minta/players?tab=waiting");
   await expect(content(page).getByRole("heading", { name: "Játékosok", level: 1 })).toBeVisible();
-  await expect(content(page)).not.toContainText("@example.test");
+  await expect(content(page)).not.toContainText("Az e-mail-címüket nem látod.");
+  await expect(content(page).locator('a[href^="mailto:"]').first()).toBeVisible();
 
   // Szezon → Körök & Statisztika
   const season = await seasonPath(page);
@@ -55,6 +56,10 @@ test("46. organizer Epic #307 hub pages load cleanly with no email leaks", async
   await visit(page, "/admin/leagues/minta/help");
   await expect(content(page).getByRole("heading", { name: "Szervezői útmutató", level: 1 })).toBeVisible();
   await expect(content(page)).toContainText("1. Indulás");
+
+  const player = await as(browser, PAIRS.p1[0]);
+  expect((await player.page.goto("/admin/leagues/minta/players?tab=waiting"))?.status()).toBe(403);
+  await player.context.close();
 
   await context.close();
 });

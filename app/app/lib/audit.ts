@@ -72,6 +72,7 @@ export const AUDIT_ACTIONS = {
   "match.deadline": "Határidős döntés",
   "match.no_show_confirm": "Nem jöttek el: jóváhagyás",
   "match.no_show_reject": "Nem jöttek el: elutasítás",
+  "match.result_reminder": "Eredmény-emlékeztető küldése",
   "strike.cancel": "Fekete pont törlése",
   // The organizer's approval of a named substitute (D109), retired by #400: older entries only.
   "substitute.approve": "Helyettes jóváhagyása",

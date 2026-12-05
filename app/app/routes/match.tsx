@@ -1,7 +1,7 @@
 import { proposalErrors, type SetGames } from "@padel-liga/rules";
 import { Bug, CalendarClock, CalendarPlus, ChevronRight, Download, Mail, MapPin, Phone } from "lucide-react";
 import { useState } from "react";
-import { data, Form, useNavigation, useSubmit } from "react-router";
+import { data, Form, redirect, useNavigation, useSubmit } from "react-router";
 
 import type { Route } from "./+types/match";
 import { FeedbackDialog } from "~/components/feedback-form";
@@ -23,6 +23,8 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { getActor } from "~/lib/auth/admin.server";
+import { can } from "~/lib/auth/permissions";
 import { requireUser } from "~/lib/auth/session.server";
 import type { CalendarLinks } from "~/lib/calendar";
 import { formatDateTime, formatDeadline } from "~/lib/format";
@@ -62,6 +64,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const now = new Date();
   const ctx = await loadMatch(matchId(params));
   const page = ctx && (await matchPage(ctx.match.id, user.id, now, ctx));
+  if (ctx && !page) {
+    const actor = await getActor(request);
+    if (actor && can(actor, { kind: "league.manage", league: ctx.leagueSlug })) {
+      throw redirect(`/admin/leagues/${ctx.leagueSlug}/matches/${ctx.match.id}`);
+    }
+  }
   if (!ctx || !page) throw new Response(NOT_FOUND, { status: 404 });
   // Temporary substitutes (#400) and no-shows (#33): only for the four
   // players, like the rest of the page.

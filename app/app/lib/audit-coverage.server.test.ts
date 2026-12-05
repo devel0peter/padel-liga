@@ -49,6 +49,7 @@ const PURGE = await import("~/lib/interest-list-purge.server");
 const PLAYER_ADMIN = await import("~/lib/player-admin.server");
 const EXTENSION = await import("~/lib/round-extension.server");
 const FEEDBACK = await import("~/lib/feedback.server");
+const MATCH_REMINDERS = await import("~/lib/match-reminders.server");
 const { RunBudget } = await import("~/lib/run-usage");
 
 // Node built-ins: this runs in Vitest (Node) but is type-checked with the
@@ -194,6 +195,11 @@ const STEPS: Step[] = [
       await expectOk(MATCHES.matchStep(pa.player_a, id, { kind: "agreed", slot: new Date("2026-11-14T17:00:00Z"), clubId: null }, IN_PHASE));
       expect(await AUTOFIX.autoFixAgreedTimes(AFTER_48H)).toEqual({ fixed: 1, left: false });
     },
+  },
+  {
+    action: "match.result_reminder",
+    actor: ORG,
+    run: () => expectOk(MATCH_REMINDERS.sendManualResultReminders({ actorId: ORG, leagueId: 1, seasonId: 1, phaseNumber: 1, now: new Date("2026-11-15T10:00:00Z") })),
   },
   { action: "season_entry.withdraw", actor: ORG, run: () => expectOk(ENTRIES.withdrawPairMidPhase({ id: ORG }, 1, 7, 1, "Sérülés.", IN_PHASE)) },
   // Round 1 a week longer (#356): to Sunday 6 Dec.
@@ -372,7 +378,7 @@ const ROUTE_ACTIONS: Record<string, AuditAction[]> = {
   "admin.outbox.tsx": ["outbox.retry"],
   "admin.match-decide.tsx": ["match.decide", "match.no_show_confirm", "match.no_show_reject"],
   "admin.round-switch.tsx": ["groups.draft", "groups.move", "groups.publish"],
-  "admin.round.tsx": ["groups.draft", "groups.move", "groups.publish", "partner_change.start"],
+  "admin.round.tsx": ["groups.draft", "groups.move", "groups.publish", "partner_change.start", "match.result_reminder"],
   "admin.season-groups.tsx": ["groups.draft", "groups.move", "groups.publish", "partner_change.start"],
   "admin.season.tsx": ["phase.extend"],
   "admin.league.tsx": ["league.min_entries"],

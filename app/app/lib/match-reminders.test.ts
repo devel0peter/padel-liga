@@ -7,6 +7,9 @@ import {
   dueReminders,
   isMorningRun,
   isTomorrowRun,
+  MANUAL_RESULT_REMINDER_COOLDOWN_MS,
+  manualResultReminderEligible,
+  manualResultReminderInCooldown,
   reminderMessage,
   resultReminderDue,
   resultReminderMessage,
@@ -235,5 +238,24 @@ describe("resultReminderDue (#430)", () => {
       body: "Írjátok be az eredményt a meccs oldalán.",
       url: "/matches/42",
     });
+  });
+
+  it("manualResultReminderEligible includes started scheduled unplayed matches before resolution and enforces 6h cooldown (#459)", () => {
+    const past = { status: "scheduled", state: scheduled(tue18), deadline: DEADLINE };
+    expect(manualResultReminderEligible(past, at("2026-11-10", 17))).toBe(false);
+    expect(manualResultReminderEligible(past, at("2026-11-10", 18))).toBe(true);
+    expect(manualResultReminderEligible(past, at("2026-11-11", 7))).toBe(true);
+    expect(manualResultReminderEligible({ ...past, status: "result_pending" }, at("2026-11-11", 7))).toBe(false);
+    expect(manualResultReminderEligible({ ...past, status: "disputed" }, at("2026-11-11", 7))).toBe(false);
+    expect(manualResultReminderEligible({ ...past, status: "final" }, at("2026-11-11", 7))).toBe(false);
+    expect(manualResultReminderEligible({ ...past, withdrawn: true }, at("2026-11-11", 7))).toBe(false);
+    expect(manualResultReminderEligible({ ...past, openNoShow: true }, at("2026-11-11", 7))).toBe(false);
+    expect(manualResultReminderEligible({ ...past, state: open }, at("2026-11-11", 7))).toBe(false);
+    expect(manualResultReminderEligible(past, at("2026-11-30", 12))).toBe(false);
+
+    const sentAt = at("2026-11-11", 8);
+    expect(manualResultReminderInCooldown(null, sentAt)).toBe(false);
+    expect(manualResultReminderInCooldown(sentAt, new Date(sentAt.getTime() + MANUAL_RESULT_REMINDER_COOLDOWN_MS - 1))).toBe(true);
+    expect(manualResultReminderInCooldown(sentAt, new Date(sentAt.getTime() + MANUAL_RESULT_REMINDER_COOLDOWN_MS))).toBe(false);
   });
 });

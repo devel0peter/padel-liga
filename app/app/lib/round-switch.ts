@@ -2,12 +2,42 @@
 // spec 10, D107). Pure, so every rule is unit tested; the D1 side is
 // round-switch.server.ts.
 
-import type { LeaveReason } from "@padel-liga/rules";
+import type { LeaveReason, MoveReason } from "@padel-liga/rules";
 
 import { withArticle } from "./groups";
 
 /** Why a pair of the ending phase is not in the next phase's draft (packages/rules leaveReason). */
-export type { LeaveReason };
+export type { LeaveReason, MoveReason };
+
+export const MOVE_REASON_LABELS: Record<MoveReason, string | null> = {
+  promoted: null,
+  relegated: null,
+  stayed: null,
+  extra_promoted: "Pótfeljutás",
+  shifted_for_new_pair: "Új pár miatti átsorolás",
+  new: null,
+};
+
+export function moveTone(reason: MoveReason): "up" | "down" | "stay" | "new" {
+  if (reason === "promoted" || reason === "extra_promoted") return "up";
+  if (reason === "relegated" || reason === "shifted_for_new_pair") return "down";
+  if (reason === "new") return "new";
+  return "stay";
+}
+
+export function switchBalance(counts: { staying: number; leaving: number; incoming: number }) {
+  return {
+    staying: counts.staying,
+    before: counts.staying + counts.leaving,
+    leaving: counts.leaving,
+    incoming: counts.incoming,
+    total: counts.staying + counts.incoming,
+  };
+}
+
+export function switchRuleLabel(fast: boolean): string {
+  return fast ? "2 fel / 2 le (gyors kalibrálás)" : "1 fel / 1 le";
+}
 
 export const LEAVE_REASONS: Record<LeaveReason, string> = {
   withdrawn: "visszalépett a kör közben",

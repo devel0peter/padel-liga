@@ -68,13 +68,10 @@ import {
   type Origin,
   originText,
   OUTDATED_DRAFT,
-  PREVIEW_TITLE,
-  previewText,
   RECOMPUTE_HINT,
-  undecidedText,
   waitingText,
 } from "~/lib/round-switch";
-import { draftOutdated, generateRoundSwitchDraft, publishRoundSwitch, roundSwitch, roundSwitchPreview } from "~/lib/round-switch.server";
+import { draftOutdated, generateRoundSwitchDraft, publishRoundSwitch, roundSwitch } from "~/lib/round-switch.server";
 import { seasonOfLeague } from "~/lib/season-entries.server";
 import { isWaiting, WAITING_NO_GROUPS } from "~/lib/seasons";
 import { SITE_NAME } from "~/lib/site";
@@ -167,17 +164,18 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const draft = stored.length > 0 && !publishedAt;
   const players = stored.reduce((n, g) => n + 2 * g.pairs.length, 0);
 
-  const previewPhase = publishedAt ? phaseNumber + 1 : stored.length === 0 && phaseNumber > FIRST_PHASE ? phaseNumber : null;
-  const p =
-    previewPhase && season.phases.some((x) => x.number === previewPhase) ? await roundSwitchPreview(season.id, previewPhase, now) : null;
-  const preview = p && {
-    nextPhase: p.nextPhase,
-    endingPhase: p.endingPhase,
-    fast: p.fast,
-    undecided: p.undecided,
-    groups: p.draft.map((pairs, i) => groupView({ number: i + 1, pairs }, p.origins, p.changes)),
-    leaving: leavingView(p.leaving),
-  };
+  let nextRoundSwitch: { targetRound: number; hasDraft: boolean } | null = null;
+  if (publishedAt) {
+    const nextRound = phaseNumber + 1;
+    if (season.phases.some((x) => x.number === nextRound)) {
+      const nextStored = await phaseGroups(season.id, nextRound);
+      if (!nextStored.some((g) => g.publishedAt)) {
+        nextRoundSwitch = { targetRound: nextRound, hasDraft: nextStored.length > 0 };
+      }
+    }
+  } else if (phaseNumber > FIRST_PHASE) {
+    nextRoundSwitch = { targetRound: phaseNumber, hasDraft: draft };
+  }
 
   let groupsData: {
     publishedAt: Date | null;
@@ -195,7 +193,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       leaving: ReturnType<typeof leavingView>;
       disputes: { matchId: number; kind: string; group: number; names: string }[];
     };
-    preview: typeof preview;
+    nextRoundSwitch: typeof nextRoundSwitch;
   };
 
   if (phaseNumber === FIRST_PHASE) {
@@ -216,7 +214,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       players,
       groups: stored.map((g) => groupView(g)),
       switch: null,
-      preview,
+      nextRoundSwitch,
     };
   } else {
     const s = publishedAt ? null : await roundSwitch(season.id, phaseNumber, now);
@@ -243,7 +241,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           names: d.pairs.map((x) => pairName(x.players)).join(" – "),
         })),
       },
-      preview,
+      nextRoundSwitch,
     };
   }
 
@@ -766,6 +764,30 @@ export default function AdminRound({ loaderData, actionData }: Route.ComponentPr
                 </Card>
               )}
 
+              {groupsData.nextRoundSwitch && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="font-display text-base font-bold">
+                      {groupsData.nextRoundSwitch.hasDraft
+                        ? `${groupsData.nextRoundSwitch.targetRound}. kör tervezete`
+                        : `${groupsData.nextRoundSwitch.targetRound}. kör előzetes beosztása`}
+                    </CardTitle>
+                    <CardDescription>
+                      {groupsData.nextRoundSwitch.hasDraft
+                        ? "A körváltás tervezetét a dedikált Körváltás oldalon tudod átnézni, módosítani és közzétenni."
+                        : "Nézd meg a várható feljutásokat, kieséseket, kilépő és új párokat a Körváltás oldalon."}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to={`/admin/leagues/${league.slug}/seasons/${season.id}/rounds/${groupsData.nextRoundSwitch.targetRound}/switch`}>
+                        Körváltás megnyitása
+                      </Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+
               {groupsData.publishedAt && (
                 <p className="text-sm text-muted-foreground">
                   Közzétéve: {formatDateTime(groupsData.publishedAt)} · {groupsData.groups.length} csoport · {groupsData.players} játékos. A csoportok már nem módosíthatók.
@@ -869,21 +891,6 @@ export default function AdminRound({ loaderData, actionData }: Route.ComponentPr
                     </ul>
                   </CardContent>
                 </Card>
-              )}
-
-              {groupsData.preview && (
-                <section className="grid gap-3 pt-4" aria-label={PREVIEW_TITLE}>
-                  <SectionLabel>{PREVIEW_TITLE}</SectionLabel>
-                  <p className="text-sm text-muted-foreground">
-                    {previewText(groupsData.preview.nextPhase, groupsData.preview.endingPhase)}{" "}
-                    {groupsData.preview.undecided > 0 && undecidedText(groupsData.preview.undecided)}
-                  </p>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {groupsData.preview.groups.map((g) => (
-                      <GroupCard key={g.number} group={g} groups={groupsData.preview!.groups} editable={false} />
-                    ))}
-                  </div>
-                </section>
               )}
             </>
           )}

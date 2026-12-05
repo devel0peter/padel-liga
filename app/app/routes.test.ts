@@ -15,9 +15,10 @@ const toObjects = (entries: readonly Entry[]): RouteObject[] =>
 const fileFor = (path: string) => matchRoutes(toObjects(routes as Entry[]), path)?.at(-1)?.route.id ?? null;
 
 describe("routes", () => {
-  it("serves /pair (the old Párom, now a redirect to Profil, D141) and the organizer's Párok page (#97)", () => {
+  it("serves /pair (the old Párom, now a redirect to Profil, D141), the organizer's Párok page (#97), and Körváltás (#464)", () => {
     expect(fileFor("/pair")).toBe("routes/pair.ts");
     expect(fileFor("/admin/leagues/gyor/pairs")).toBe("routes/admin.league-pairs.tsx");
+    expect(fileFor("/admin/leagues/gyor/seasons/1/rounds/2/switch")).toBe("routes/admin.round-switch.tsx");
   });
 
   it("serves the health check at /health, outside the login shell (#228)", () => {

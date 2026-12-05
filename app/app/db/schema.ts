@@ -310,9 +310,9 @@ export const leagues = sqliteTable("leagues", {
   // reminders for people stuck before entering (#155); null: off.
   remindersOnAt: integer("reminders_on_at", { mode: "timestamp" }),
   // How many round switches of the league's first season are fast
-  // calibration switches (spec 10, #12): 2 pairs swap at a border of two
-  // groups of 4. Default 1: the switch after phase 1 only.
-  fastSwitches: integer("fast_switches").notNull().default(1),
+  // calibration switches (spec 10, #12, #463): 0 by default (1-up/1-down
+  // everywhere; column kept for possible future use).
+  fastSwitches: integer("fast_switches").notNull().default(0),
   // How many pair entries the league's first season needs to start by itself
   // (D124, #335): three groups of four by default. Editable while that
   // season waits; later seasons keep their own calendar.

@@ -27,17 +27,21 @@ test("round 2: draft, the dispute that blocks publishing, then Közzététel", a
       and gp.pair_id in (m.pair_a, m.pair_b) and gp.withdrawn_at is not null) order by m.id limit 1`)[0]!.id as number;
   d1Update(`update matches set status = 'disputed', outcome = null where id = ${disputed}`);
 
-  // Csoportok now redirects to round 2's Csoportok tab (#437).
+  // Csoportok now redirects to round 2's Csoportok tab (#437), which links to /switch (#464).
+  const switchPath = `${season}/rounds/2/switch`;
   await visit(page, `${season}/groups`);
   await expect(page).toHaveURL(new RegExp(`${season}/rounds/2\\?tab=groups$`));
   await expect(content(page).getByRole("heading", { name: "2. kör", level: 1 })).toBeVisible();
+  await content(page).getByRole("link", { name: "Körváltás megnyitása" }).click();
+  await expect(page).toHaveURL(new RegExp(`${switchPath}$`));
+  await expect(content(page).getByRole("heading", { name: "Körváltás – 2. kör", level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Tervezet elkészítése" }).click();
   await expect(page.getByRole("status")).toContainText("Újraszámoltuk a tervezetet");
 
   // Where each pair comes from; the pair withdrawn in round 1 (21-withdrawal)
   // leaves; the pair entered late (07-late-entry) is new.
   await expect(content(page).getByText(/\d\. csoport, \d\. hely/).first()).toBeVisible();
-  await expect(content(page).getByText("Új pár")).toHaveCount(1);
+  await expect(content(page).getByText("Új pár", { exact: true })).toHaveCount(1);
   await expect(content(page)).toContainText("Kimaradó párok");
   await expect(content(page)).toContainText("visszalépett a kör közben");
 
@@ -56,7 +60,7 @@ test("round 2: draft, the dispute that blocks publishing, then Közzététel", a
 
   // Settled: rebuilt from the final tables, nothing blocks it.
   d1Update(`update matches set status = 'final', outcome = ${won} where id = ${disputed}`);
-  await visit(page, `${season}/rounds/2?tab=groups`);
+  await visit(page, switchPath);
   await expect(content(page)).not.toContainText("Közzététel előtt rendezendő");
   await page.getByRole("button", { name: "Tervezet újraszámolása" }).click();
   await expect(page.getByRole("status")).toContainText("Újraszámoltuk a tervezetet");
@@ -69,17 +73,22 @@ test("round 2: draft, the dispute that blocks publishing, then Közzététel", a
   // back, the draft is current again.
   const late = d1(`select id from season_entries where season_id = ${id} and joins_phase = 2 and status = 'approved'`)[0]!.id as number;
   d1Update(`update season_entries set status = 'withdrawn' where id = ${late}`);
-  await visit(page, `${season}/rounds/2?tab=groups`);
+  await visit(page, switchPath);
   await expect(outdated).toBeVisible();
   await expect(page.getByRole("button", { name: "Közzététel" })).toBeDisabled();
   d1Update(`update season_entries set status = 'approved' where id = ${late}`);
-  await visit(page, `${season}/rounds/2?tab=groups`);
+  await visit(page, switchPath);
   await expect(outdated).toHaveCount(0);
   await page.getByRole("button", { name: "Közzététel" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Közzététel" }).click();
   await expect(page.getByRole("status")).toContainText("Közzétetted a csoportokat.");
+  await expect(content(page)).toContainText("A 2. kör már közzé van téve");
   await expect(content(page)).toContainText("A csoportok már nem módosíthatók.");
   await expect(page.getByRole("button", { name: "Tervezet újraszámolása" })).toHaveCount(0);
+  const backLink = content(page).getByRole("link", { name: "2. kör csoportjai" });
+  await expect(backLink).toHaveAttribute("href", `${season}/rounds/2?tab=groups`);
+  await backLink.click();
+  await expect(page).toHaveURL(new RegExp(`${season}/rounds/2\\?tab=groups$`));
 
   const roundTwo = d1(`select count(*) as n, count(distinct m.deadline) as d from matches m join groups g on g.id = m.group_id
       where g.season_id = ${id} and g.phase = 2 and g.published_at is not null`)[0]!;
@@ -103,7 +112,10 @@ test("round 2: sets to 6 on the result form", async ({ browser }) => {
   // Folded until a fixed time has started (D133); the venue is asked while the match has none (D146).
   const fill = async (sets: [string, string][]) => {
     const fold = content(page).getByText("Már lejátszottátok? Írjátok be az eredményt");
-    if (!(await form.isVisible())) await fold.click();
+    await expect(async () => {
+      if (!(await form.isVisible())) await fold.click();
+      await expect(form).toBeVisible({ timeout: 2000 });
+    }).toPass();
     await expect(form).toContainText("egy szett 6 nyert játékig (7:5, vagy tie-break után 7:6)");
     const venue = form.getByRole("combobox", { name: "Hol játszottatok?" });
     if (await venue.isVisible()) {

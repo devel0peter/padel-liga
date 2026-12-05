@@ -1,3 +1,4 @@
+import { DEFAULT_FAST_SWITCHES } from "@padel-liga/rules";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { db } from "~/db/client.server";
@@ -57,7 +58,7 @@ export async function createLeague(input: LeagueInput, actorId: string): Promise
   // The new league's id, by its unique slug, inside the same batch.
   const id = sql`(select ${leagues.id} from ${leagues} where ${leagues.slug} = ${input.slug})`;
   await db.batch([
-    db.insert(leagues).values(input),
+    db.insert(leagues).values({ ...input, fastSwitches: DEFAULT_FAST_SWITCHES }),
     auditEntry({ actorId, action: "league.create", target: sql`'league:' || ${id}`, detail: input.name, leagueId: id }),
   ]);
 }

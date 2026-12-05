@@ -173,8 +173,8 @@ export function insertStatements(now: Date): string[] {
       `insert into clubs (slug, city, name, active) values (${q(c.slug)}, ${q(CITY.slug)}, ${q(c.name)}, 1)`,
     );
   out.push(
-    `insert into leagues (city, slug, name) values (${q(CITY.slug)}, ${q(LEAGUE.slug)}, ${q(LEAGUE.name)}), ` +
-      `(${q(OTHER_CITY.slug)}, ${q(OTHER_LEAGUE.slug)}, ${q(OTHER_LEAGUE.name)})`,
+    `insert into leagues (city, slug, name, fast_switches) values (${q(CITY.slug)}, ${q(LEAGUE.slug)}, ${q(LEAGUE.name)}, 0), ` +
+      `(${q(OTHER_CITY.slug)}, ${q(OTHER_LEAGUE.slug)}, ${q(OTHER_LEAGUE.name)}, 0)`,
   );
 
   // Admin and Szervező: finished accounts (name, level, sex and consent set), so

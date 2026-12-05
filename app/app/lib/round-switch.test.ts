@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { changeText, LEAVE_REASONS, movement, originText, previewText, shownPhase, undecidedText, waitingText } from "./round-switch";
+import {
+  changeText,
+  LEAVE_REASONS,
+  MOVE_REASON_LABELS,
+  moveTone,
+  movement,
+  originText,
+  previewText,
+  shownPhase,
+  switchBalance,
+  switchRuleLabel,
+  undecidedText,
+  waitingText,
+} from "./round-switch";
 
 describe("changeText (#403: Csoportok and the preview mark a partner change)", () => {
   it("names who leaves and who comes, and nothing for other pairs", () => {
@@ -9,12 +22,41 @@ describe("changeText (#403: Csoportok and the preview mark a partner change)", (
   });
 });
 
-describe("movement and originText (#35: the draft shows where each pair comes from)", () => {
+describe("movement and originText (#35, #463, #464)", () => {
   it("tells up, down, stay and new", () => {
     expect(movement({ kind: "continuing", group: 2, place: 1 }, 1)).toBe("up");
     expect(movement({ kind: "continuing", group: 1, place: 4 }, 2)).toBe("down");
     expect(movement({ kind: "continuing", group: 2, place: 2 }, 2)).toBe("stay");
     expect(movement({ kind: "new" }, 3)).toBe("new");
+  });
+
+  it("maps structured MoveReason labels and tones", () => {
+    expect(MOVE_REASON_LABELS).toEqual({
+      promoted: null,
+      relegated: null,
+      stayed: null,
+      extra_promoted: "Pótfeljutás",
+      shifted_for_new_pair: "Új pár miatti átsorolás",
+      new: null,
+    });
+    expect(moveTone("promoted")).toBe("up");
+    expect(moveTone("extra_promoted")).toBe("up");
+    expect(moveTone("relegated")).toBe("down");
+    expect(moveTone("shifted_for_new_pair")).toBe("down");
+    expect(moveTone("stayed")).toBe("stay");
+    expect(moveTone("new")).toBe("new");
+  });
+
+  it("computes switch balance and rule label", () => {
+    expect(switchBalance({ staying: 23, leaving: 1, incoming: 4 })).toEqual({
+      staying: 23,
+      before: 24,
+      leaving: 1,
+      incoming: 4,
+      total: 27,
+    });
+    expect(switchRuleLabel(false)).toBe("1 fel / 1 le");
+    expect(switchRuleLabel(true)).toBe("2 fel / 2 le (gyors kalibrálás)");
   });
 
   it("names the group and place, or a new pair", () => {

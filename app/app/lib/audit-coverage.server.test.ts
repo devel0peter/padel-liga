@@ -371,6 +371,7 @@ const ROUTE_ACTIONS: Record<string, AuditAction[]> = {
   "admin.leagues.tsx": ["league.create", "league_admin.grant", "league_admin.invite", "league_admin.revoke", "league_admin.invite_cancel"],
   "admin.outbox.tsx": ["outbox.retry"],
   "admin.match-decide.tsx": ["match.decide", "match.no_show_confirm", "match.no_show_reject"],
+  "admin.round-switch.tsx": ["groups.draft", "groups.move", "groups.publish"],
   "admin.round.tsx": ["groups.draft", "groups.move", "groups.publish", "partner_change.start"],
   "admin.season-groups.tsx": ["groups.draft", "groups.move", "groups.publish", "partner_change.start"],
   "admin.season.tsx": ["phase.extend"],

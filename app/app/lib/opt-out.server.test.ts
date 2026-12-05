@@ -129,7 +129,11 @@ describe("Nem folytatom (#395)", () => {
     ]);
     expect(s.leaving.map((l) => [l.pair.pairId, l.reason])).toEqual([[2, "opted_out"]]);
     expect(ids(s.draft).flat()).not.toContain(2);
-    expect(ids(s.draft)).toEqual([[1, 3, 4, 5], [6, 7, 8]]);
+    // Group 1 lost 2 (opted out) and 4 (1 down) -> 5 (1 up) + 6 (pótfeljutás) move up.
+    expect(ids(s.draft)).toEqual([
+      [1, 3, 5, 6],
+      [4, 7, 8],
+    ]);
   });
 
   it("leaves out two pairs of one group that opt out", async () => {
@@ -141,10 +145,10 @@ describe("Nem folytatom (#395)", () => {
       [6, "opted_out"],
       [7, "opted_out"],
     ]);
-    // 6 pairs left: 3+3, re-cut top-down after promotion (5 up, 4 down).
+    // 6 pairs left (3+3): 5 (group 2 winner) promotes; 4 relegates and 3 spills to keep 3+3.
     expect(ids(s.draft)).toEqual([
-      [1, 2, 3],
-      [4, 5, 8],
+      [1, 2, 5],
+      [3, 4, 8],
     ]);
   });
 

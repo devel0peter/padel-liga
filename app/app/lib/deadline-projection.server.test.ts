@@ -43,7 +43,7 @@ async function freshDb() {
   h.raw = migratedDatabase();
   h.raw.exec(`insert or replace into cities (slug, name, listed) values ('gyor', 'Győr', 1)`);
   h.raw.exec(`insert into clubs (id, slug, city, name, active) values (1, 'ace', 'gyor', 'Ace Padel', 1)`);
-  h.raw.exec(`insert into leagues (id, city, slug, name) values (1, 'gyor', 'gyor', 'Padelpárbaj Győr')`);
+  h.raw.exec(`insert into leagues (id, city, slug, name, fast_switches) values (1, 'gyor', 'gyor', 'Padelpárbaj Győr', 0)`);
   h.raw
     .prepare(
       "insert into seasons (id, league_id, name, registration_opens_at, registration_closes_at, first_phase_start) values (1, 1, '2026/27 tél', ?, ?, '2026-11-09')",
@@ -209,8 +209,7 @@ describe("phaseProjection (#362)", () => {
   it("the next round's preview (#363) equals the draft the system makes after the deadline run", async () => {
     await scenario();
     const preview = await previewEqualsDraft();
-    // First switch of the first season, next to a group of 3: 1 pair swaps.
-    expect(preview.fast).toBe(true);
+    expect(preview.fast).toBe(false);
     expect(preview.leaving.map((l) => [l.pair.pairId, l.reason]).sort()).toEqual([[7, "withdrawn"]]);
   });
 

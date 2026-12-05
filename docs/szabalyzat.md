@@ -132,10 +132,12 @@ Ha minden lépés után is holtverseny marad, a csoportbeosztás sorrendje dönt
 ## 7. Feljutás és kiesés
 - Az első helyezett egy csoporttal feljebb lép, az utolsó (4 páros csoportban a negyedik, 3 párosban a harmadik) egy csoporttal lejjebb kerül.
 - A legfelső csoportból nincs feljutás, a legalsóból nincs kiesés.
-- **A liga első szezonjának első köre után gyorsabb a mozgás**, mert a kezdő beosztás még csak a saját becsléseteken alapul: két 4 páros csoport között 2-2 pár cserél helyet. Vagyis az első két helyezett feljebb lép, a harmadik és a negyedik lejjebb kerül. Ha a határ egyik oldalán 3 páros csoport van, ott ilyenkor is csak 1-1 pár cserél. Utána újra csak az első lép feljebb és az utolsó kerül lejjebb.
+- Ha egy pár kilép (nem folytatja, megszűnik vagy kikerül), az így megüresedett helyet fentről lefelé **pótfeljutással** töltjük fel: az alatta lévő csoport legjobb maradó párja (jellemzően a második helyezett) feljebb lép, miközben a felülről kiesett párok lent maradnak.
 - **Állandó partnercsere után** az új pár a régi pár helyét kapja meg: ha a régi pár megnyerte a csoportját, az új pár egy csoporttal feljebb kezd, ha utolsó lett, egy csoporttal lejjebb. Ha a maradó játékos a „Nem folytatom” gombot nyomja meg, a pár kilép a kör végén, és a csere nem jön létre.
 - **Új párok a szezon közben** (később nevezők, a szervező párcseréje után és visszatérők):
-  - Ha szezon közben csatlakozol, vagy szünet után visszatérsz, a szinted (ha már játszottál, az Élő-pontod) szerinti divízió legalsó csoportjába kerülsz. Ha ott nincs hely, onnan lefelé a csoportok leggyengébb párja egy csoporttal lejjebb kerül.
+  - Az új pár a saját Élő-pontja szerinti divízió (`1350+` Bronz, `1150–1349` Réz, `1150` alatt Rookie) legalsó csoportjába kerül, a divízióhatárok (a csoportok harmadai) megtartásával.
+  - Ha a célzott divízió alján van üres hely, oda lép be; ha minden csoport teli van, új csoport(ok) nyílnak a divízió alján, vagy helyben alakulnak rugalmas 3 páros csoportok, hogy a már bent lévő párokat minél kevésbé mozdítsuk el.
+  - A meglévő párok Élő-pontja kizárólag tájékoztató adat (és az utolsó holtversenydöntő a csoportban), a körváltásnál soha nem rendezi át és nem mozgatja el őket az elért helyezésükből.
   - A beosztást a kör indulása előtt a szervező átnézi.
 
 ## 8. Egyéni Élő-pont

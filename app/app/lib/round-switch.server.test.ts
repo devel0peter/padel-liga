@@ -73,7 +73,7 @@ async function freshDb() {
   h.raw = migratedDatabase();
   h.mails = [];
   h.raw.exec(`insert or replace into cities (slug, name, listed) values ('gyor', 'Győr', 1)`);
-  h.raw.exec(`insert or replace into leagues (id, city, slug, name) values (1, 'gyor', 'gyor', 'Padelpárbaj Győr')`);
+  h.raw.exec(`insert or replace into leagues (id, city, slug, name, fast_switches) values (1, 'gyor', 'gyor', 'Padelpárbaj Győr', 0)`);
   h.raw.exec(`insert into users (id, email, name, level, consent_at) values ('o', 'o@x.hu', 'Org', 'versenyzo', 1)`);
   addSeason(1);
   for (let id = 1; id <= 8; id++) addPair(id);
@@ -106,7 +106,7 @@ const groupsOf = (phase: number) => {
 };
 const ids = (draft: { pairId: number }[][]) => draft.map((g) => g.map((p) => p.pairId));
 
-describe("roundSwitch (#12, #35)", () => {
+describe("roundSwitch (#12, #35, #463)", () => {
   beforeEach(freshDb);
 
   it("is running before the deadline and resolving while a match waits for the resolution", async () => {
@@ -123,35 +123,37 @@ describe("roundSwitch (#12, #35)", () => {
     expect(await R.roundSwitch(1, 3, AFTER)).toBeNull();
   });
 
-  it("swaps 2 pairs at the first switch of the league's first season (fast calibration)", async () => {
+  it("swaps 1 pair by default even at the first switch of the league's first season (#463)", async () => {
     finishAll();
     const s = (await R.roundSwitch(1, 2, AFTER))!;
-    expect(s.fast).toBe(true);
+    expect(s.fast).toBe(false);
     expect(s.tables.map((t) => t.rows.map((r) => r.pair.pairId))).toEqual([
       [1, 2, 3, 4],
       [5, 6, 7, 8],
     ]);
-    // Seeded by Elo: 5 (1300) and 6 (1200) below 1 and 2; 3 and 4 tie at 1400.
-    expect(ids(s.draft)).toEqual([
-      [1, 2, 5, 6],
-      [3, 4, 7, 8],
-    ]);
-    expect(s.origins.get(5)).toEqual({ kind: "continuing", group: 2, place: 1 });
-  });
-
-  it("swaps 1 pair once the league setting has no fast switch left", async () => {
-    h.raw.exec("update leagues set fast_switches = 0");
-    finishAll();
-    const s = (await R.roundSwitch(1, 2, AFTER))!;
-    expect(s.fast).toBe(false);
     expect(ids(s.draft)).toEqual([
       [1, 2, 3, 5],
       [4, 6, 7, 8],
     ]);
+    expect(s.origins.get(5)).toEqual({ kind: "continuing", group: 2, place: 1 });
+    expect(s.moves.get(5)).toBe("promoted");
+    expect(s.moves.get(4)).toBe("relegated");
+    expect(s.moves.get(1)).toBe("stayed");
+  });
+
+  it("swaps 2 pairs when a league explicitly configures fast_switches = 1", async () => {
+    h.raw.exec("update leagues set fast_switches = 1");
+    finishAll();
+    const s = (await R.roundSwitch(1, 2, AFTER))!;
+    expect(s.fast).toBe(true);
+    expect(ids(s.draft)).toEqual([
+      [1, 2, 5, 6],
+      [3, 4, 7, 8],
+    ]);
   });
 
   it("is never fast in a later season of the league", async () => {
-    // An earlier season of the league (a lower id): season 1 is not its first.
+    h.raw.exec("update leagues set fast_switches = 1");
     addSeason(0);
     finishAll();
     const s = (await R.roundSwitch(1, 2, AFTER))!;
@@ -205,29 +207,37 @@ describe("roundSwitch (#12, #35)", () => {
     expect(s.leaving).toEqual([]);
     expect(s.newPairs.map((n) => n.pair.pairId)).toEqual([7]);
     expect(s.origins.get(7)).toEqual({ kind: "new" });
+    expect(s.moves.get(7)).toBe("new");
   });
 
-  it("places a pair entered for phase 2 by its starting Elo, with no discount (D107f)", async () => {
+  it("places a pair entered for phase 2 by its starting Elo, with no discount, and records targetDivision + moves (#463)", async () => {
     addPair(9, { joinsPhase: 2 });
     finishAll();
     const s = (await R.roundSwitch(1, 2, AFTER))!;
-    // Kezdő + kezdő: 1000, not 900.
-    expect(s.newPairs.map((n) => [n.pair.pairId, n.rating])).toEqual([[9, 1000]]);
+    // Kezdő + kezdő: 1000 -> rookie.
+    expect(s.newPairs.map((n) => [n.pair.pairId, n.rating, n.targetDivision])).toEqual([[9, 1000, "rookie"]]);
     expect(s.origins.get(9)).toEqual({ kind: "new" });
-    // 9 pairs: 3+3+3, the weakest pair at the bottom.
+    expect(s.moves.get(9)).toBe("new");
+    expect(s.moves.get(3)).toBe("shifted_for_new_pair");
     expect(ids(s.draft).map((g) => g.length)).toEqual([3, 3, 3]);
     expect(ids(s.draft)[2]).toContain(9);
   });
 
-  it("rates a returning player by their current Elo: the pair enters the bottom of its target's division", async () => {
+  it("maps a returning player by their current Elo into targetDivision (1250 -> rez) and places at division bottom", async () => {
     addPair(9, { joinsPhase: 2 });
-    // A rated player (1500) with a kezdő partner (1000): 1250, exactly group 2's
-    // average, so group 2 is the target and, one group per division, the entry.
+    // Rated player (1500) + kezdő (1000) = 1250 -> rez; in 2 groups (Bronz 1, Réz 2)
+    // the local split puts pair 9 at the bottom of the expanded ladder; a bronz
+    // pair (1400) splits at E = 0 into the new middle group (index 1).
     h.raw.exec("update users set elo = 1500 where id = 'p9a'");
     finishAll();
-    const s = (await R.roundSwitch(1, 2, AFTER))!;
-    expect(s.newPairs.map((n) => n.rating)).toEqual([1250]);
-    expect(ids(s.draft)[1]).toContain(9);
+    const rez = (await R.roundSwitch(1, 2, AFTER))!;
+    expect(rez.newPairs.map((n) => [n.rating, n.targetDivision])).toEqual([[1250, "rez"]]);
+    expect(ids(rez.draft)[2]).toContain(9);
+
+    h.raw.exec("update users set elo = 1800 where id = 'p9a'"); // (1800+1000)/2 = 1400 -> bronz
+    const bronz = (await R.roundSwitch(1, 2, AFTER))!;
+    expect(bronz.newPairs.map((n) => [n.rating, n.targetDivision])).toEqual([[1400, "bronz"]]);
+    expect(ids(bronz.draft)[1]).toContain(9);
   });
 });
 
@@ -243,18 +253,18 @@ describe("generateRoundSwitchDraft and publishRoundSwitch (#35)", () => {
     finishAll();
     expect(await R.generateRoundSwitchDraft(1, 2, "o", AFTER)).toEqual({ ok: true });
     expect(groupsOf(2)).toEqual([
-      [1, 2, 5, 6],
-      [3, 4, 7, 8],
+      [1, 2, 3, 5],
+      [4, 6, 7, 8],
     ]);
     expect(all("select count(*) n from groups where phase = 2 and published_at is not null")[0].n).toBe(0);
     expect(all("select actor_id, action, detail from audit_log where action = 'groups.draft' order by id desc limit 1")).toEqual([
       { actor_id: "o", action: "groups.draft", detail: "phase 2: 8 pairs" },
     ]);
     // The organizer moves a pair; a rebuild drops the move.
-    expect(await G.moveDraftPair(1, 6, 2, "o", 2)).toEqual({ ok: true });
-    expect(groupsOf(2)[0]).toEqual([1, 2, 5]);
+    expect(await G.moveDraftPair(1, 5, 2, "o", 2)).toEqual({ ok: true });
+    expect(groupsOf(2)[0]).toEqual([1, 2, 3]);
     expect(await R.generateRoundSwitchDraft(1, 2, "o", AFTER)).toEqual({ ok: true });
-    expect(groupsOf(2)[0]).toEqual([1, 2, 5, 6]);
+    expect(groupsOf(2)[0]).toEqual([1, 2, 3, 5]);
   });
 
   it("refuses to publish while the ending phase has a disputed result, then publishes phase 2 with its emails", async () => {
@@ -310,16 +320,18 @@ describe("generateRoundSwitchDraft and publishRoundSwitch (#35)", () => {
     expect(await R.publishRoundSwitch(1, 2, "o", AFTER)).toEqual({ ok: true });
   });
 
-  it("keeps a draft with the organizer's moves current while nothing it came from changes", async () => {
+  it("keeps a draft with the organizer's moves current and never reorders by Elo (#463)", async () => {
     finishAll();
     await R.generateRoundSwitchDraft(1, 2, "o", AFTER);
     await G.moveDraftPair(1, 4, 1, "o", 2);
-    await G.moveDraftPair(1, 6, 2, "o", 2);
-    // An Elo change alone (here: pair 7 now outrates every pair of group 2)
-    // reorders seeds but keeps the groups: still current.
+    await G.moveDraftPair(1, 5, 2, "o", 2);
+    const before = (await R.roundSwitch(1, 2, AFTER))!;
+    // An Elo change alone (pair 7 now outrates every pair of group 2) neither
+    // moves pair 7 nor reorders it inside group 2, and leaves the draft current.
     h.raw.exec("update users set elo = 1900 where id in ('p7a', 'p7b')");
     const s = (await R.roundSwitch(1, 2, AFTER))!;
-    expect(s.draft[1]![0]!.pairId).toBe(7);
+    expect(ids(s.draft)).toEqual(ids(before.draft));
+    expect(s.draft[1]!.map((p) => p.pairId)).toEqual([4, 6, 7, 8]);
     expect(R.draftOutdated(await G.phaseGroups(1, 2), s)).toBe(false);
     expect(await R.publishRoundSwitch(1, 2, "o", AFTER)).toEqual({ ok: true });
     expect(groupsOf(2)[0]).toContain(4);
@@ -380,9 +392,9 @@ describe("draftRoundSwitches, the cron step (#35)", () => {
     expect(all("select actor_id from audit_log where action = 'groups.draft' order by id desc limit 1")).toEqual([{ actor_id: null }]);
     expect(groupsOf(2)).toHaveLength(2);
     // The organizer's moves stay: the cron doesn't touch an existing draft.
-    await G.moveDraftPair(1, 6, 2, "o", 2);
+    await G.moveDraftPair(1, 5, 2, "o", 2);
     expect(await R.draftRoundSwitches(AFTER)).toBeNull();
-    expect(groupsOf(2)[0]).toEqual([1, 2, 5]);
+    expect(groupsOf(2)[0]).toEqual([1, 2, 3]);
   });
 
   it("drafts nothing after a season's last phase", async () => {
@@ -458,23 +470,23 @@ describe("roundSwitchPreview (#363): the next round if the round ended now", () 
       .prepare("insert into match_events (match_id, pair_id, user_id, kind, slots, at) values (?, ?, ?, 'proposal', ?, ?)")
       .run(matchId, pair, `p${pair}a`, JSON.stringify([sec("2026-11-25T17:00:00Z")]), sec(DURING.toISOString()));
 
-  it("counts an open match with the outcome the deadline would give it now (fast calibration: 2 swap)", async () => {
-    // 2–3 open, only pair 3 active: a walkover for 3, so 3 passes 2 and 2 goes down.
+  it("counts an open match with the outcome the deadline would give it now (1-up/1-down)", async () => {
+    // 2–3 open, only pair 3 active: a walkover for 3, so 3 passes 2 and 4 stays last -> 4 down, 5 up.
     finishAll([matchOf(2, 3)]);
     proposes(3, matchOf(2, 3));
     const p = (await R.roundSwitchPreview(1, 2, DURING))!;
-    expect(p.fast).toBe(true);
+    expect(p.fast).toBe(false);
     expect(p.undecided).toBe(1);
     expect(p.tables[0]!.rows.map((r) => r.pair.pairId)).toEqual([1, 3, 2, 4]);
     expect(ids(p.draft)).toEqual([
-      [1, 3, 5, 6],
-      [2, 4, 7, 8],
+      [1, 3, 2, 5],
+      [4, 6, 7, 8],
     ]);
     expect(p.origins.get(2)).toEqual({ kind: "continuing", group: 1, place: 3 });
-    // Without the projection the open match counts for nothing and 2 stays up.
+    // Without the projection the open match counts for nothing and 2 stays ahead of 3.
     expect(ids((await R.roundSwitch(1, 2, DURING))!.draft)).toEqual([
-      [1, 2, 5, 6],
-      [3, 4, 7, 8],
+      [1, 2, 3, 5],
+      [4, 6, 7, 8],
     ]);
   });
 

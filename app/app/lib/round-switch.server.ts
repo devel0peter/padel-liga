@@ -1,11 +1,15 @@
 import {
   changeAtSwitch,
   changeLeaveReason,
+  DEFAULT_FAST_SWITCHES,
   isFastSwitch,
   leaveReason,
   optedOutAfter,
   roundSwitchDraft,
+  targetDivision,
+  type Division,
   type MatchOutcome,
+  type MoveReason,
   type PartnerChange,
 } from "@padel-liga/rules";
 import { and, asc, eq, gt, inArray, isNotNull, lt, sql } from "drizzle-orm";
@@ -27,19 +31,20 @@ import { averageElo } from "./season-entries";
 import { getSeason } from "./seasons.server";
 import { pairsLeavingAfterPhase } from "./strikes.server";
 
-// The round switch (spec 10, #12, #35, D107). After a phase's deadline, once
-// the deadline resolution has settled its unplayed matches (Monday from
-// 06:00, deadline.server.ts), the cron drafts the next phase's groups from
+// The round switch (spec 10, #12, #35, D107, #463). After a phase's deadline,
+// once the deadline resolution has settled its unplayed matches (Monday from
+// 12:00, deadline.server.ts), the cron drafts the next phase's groups from
 // the ending phase's final tables (packages/rules roundSwitchDraft:
-// promotion and relegation, the leavers out and the groups re-cut, the new
-// pairs placed). The organizer reviews the draft on Csoportok (the phase-1
-// page, for phase n), moves pairs, rebuilds it from the current results
-// ("Tervezet újraszámolása") and publishes it by hand, which creates the
-// phase's matches and sends the new-phase emails (groups.server.ts
-// publishPhase). Publishing is refused while the ending phase has a disputed
-// result or a waiting no-show report (#33). A recorded result not yet confirmed counts as recorded in the
-// draft (it is accepted automatically unless disputed). The last phase of a
-// season has no next-phase draft (the season switch is later).
+// 1-up/1-down, leavers out and holes filled by pótfeljutás, new pairs placed
+// at division bottoms with flexible 3-pair groups). The organizer reviews the
+// draft on Körváltás (/admin/.../rounds/:round/switch), moves pairs, rebuilds
+// it from the current results ("Tervezet újraszámolása") and publishes it by
+// hand, which creates the phase's matches and sends the new-phase emails
+// (groups.server.ts publishPhase). Publishing is refused while the ending
+// phase has a disputed result or a waiting no-show report (#33). A recorded
+// result not yet confirmed counts as recorded in the draft (it is accepted
+// automatically unless disputed). The last phase of a season has no
+// next-phase draft (the season switch is later).
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -56,10 +61,11 @@ export type RoundSwitch = {
   // The ending phase's final tables, 1. csoport first.
   tables: { number: number; rows: TableRow[] }[];
   leaving: { pair: GroupPair; reason: LeaveReason }[];
-  newPairs: { pair: GroupPair; rating: number }[];
-  // The draft from the current results and pairs, 1. csoport first, by seed.
+  newPairs: { pair: GroupPair; rating: number; targetDivision: Division }[];
+  // The draft from the current results and pairs, 1. csoport first, by merit.
   draft: GroupPair[][];
   origins: Map<number, Origin>;
+  moves: Map<number, MoveReason>;
   // What blocks publishing: the ending phase's disputed results and waiting
   // no-show reports (#33).
   disputes: { matchId: number; kind: "disputed" | "no_show"; group: number; pairs: [GroupPair, GroupPair] }[];
@@ -218,8 +224,9 @@ export async function roundSwitch(
         !changePairs.has(p.pairId),
     )
     // Rated by the pair's average current Elo, the level's starting value for
-    // a player without a rated match, with no discount (D107f).
-    .map((pair) => ({ pair, rating: pair.averageElo }));
+    // a player without a rated match, with no discount (D107f); mapped to a
+    // division by rating band (#463).
+    .map((pair) => ({ pair, rating: pair.averageElo, targetDivision: targetDivision(pair.averageElo) }));
 
   // The new pairs of partner changes (#403): each takes its old pair's spot,
   // or is placed as a new pair when the old pair left by strikes or isn't
@@ -229,14 +236,17 @@ export async function roundSwitch(
     const pair = changePair(c, pairById.get(c.oldPairId), entry);
     return pair ? [{ change: c, old: pairById.get(c.oldPairId) ?? pair, pair }] : [];
   });
-  const fast = isFastSwitch({ firstSeason: first?.id === seasonId, endingPhase, fastSwitches: league?.fastSwitches ?? 1 });
-  const draft = roundSwitchDraft({
+  const fast = isFastSwitch({ firstSeason: first?.id === seasonId, endingPhase, fastSwitches: league?.fastSwitches ?? DEFAULT_FAST_SWITCHES });
+  const { groups: draft, reasons } = roundSwitchDraft({
     tables: tables.map((t) => t.rows.map((r) => r.pair)),
     fast,
     leaves: (p) => leaves.has(p.pairId),
     newPairs: newPairs.map((n) => n.pair),
     changes: changed.map(({ old, pair }): PartnerChange<GroupPair> => ({ old, pair })),
   });
+
+  const moves = new Map<number, MoveReason>();
+  for (const [pair, reason] of reasons) moves.set(pair.pairId, reason);
 
   const origins = new Map<number, Origin>();
   for (const t of tables) for (const r of t.rows) origins.set(r.pair.pairId, { kind: "continuing", group: t.number, place: r.place });
@@ -249,7 +259,7 @@ export async function roundSwitch(
     origins.set(pair.pairId, kept && origin ? origin : { kind: "new" });
     changeInfo.set(pair.pairId, { leaving: change.leaving, partner: change.partner.name });
     if (pair.pairId !== change.oldPairId) spots.set(pair.pairId, change.oldPairId);
-    if (!kept) newPairs.push({ pair, rating: pair.averageElo });
+    if (!kept) newPairs.push({ pair, rating: pair.averageElo, targetDivision: targetDivision(pair.averageElo) });
   }
 
   const numberOf = new Map(stored.map((g) => [g.id, g.number]));
@@ -268,7 +278,7 @@ export async function roundSwitch(
   // pair is placed as a new pair under the same id until the publish.
   const placed = new Set(newPairs.filter((n) => !changing.has(n.pair.pairId)).map((n) => n.pair.pairId));
   const shownLeaving = leaving.filter((l) => !placed.has(l.pair.pairId));
-  return { endingPhase, nextPhase, state, fast, tables, leaving: shownLeaving, newPairs, draft, origins, disputes, changes: changeInfo, spots };
+  return { endingPhase, nextPhase, state, fast, tables, leaving: shownLeaving, newPairs, draft, origins, moves, disputes, changes: changeInfo, spots };
 }
 
 /**

@@ -63,6 +63,7 @@ import { listLeagues, playerLeagueSlug } from "~/lib/leagues.server";
 import { unreadCount } from "~/lib/notifications.server";
 import { organizerHomeSummary, organizerSidebarMeta } from "~/lib/organizer-decisions.server";
 import { shellTeam, type ShellTeam } from "~/lib/shell.server";
+import { APP_VERSION } from "~/lib/app-version";
 import { SITE_NAME } from "~/lib/site";
 import { FEEDBACK_LINK, FeedbackDialog } from "~/components/feedback-form";
 import { cn } from "~/lib/utils";
@@ -439,6 +440,9 @@ export default function AppShell({ loaderData }: Route.ComponentProps) {
                 </Form>
               </SidebarMenuItem>
             </SidebarMenu>
+            <p className="m-0 px-2.5 pt-1 text-[11px] text-muted-foreground/70" aria-label={`Verzió: ${APP_VERSION}`}>
+              {APP_VERSION}
+            </p>
           </SidebarFooter>
         </Sidebar>
         <SidebarInset>

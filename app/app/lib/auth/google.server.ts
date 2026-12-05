@@ -69,7 +69,8 @@ type GoogleClaims = {
 export async function finishGoogleLogin(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
   const flow = parseCookies(request.headers.get("Cookie")).get(FLOW_COOKIE);
-  const [state, verifier, returnTo] = (flow ?? "").split(".");
+  const [state, verifier, ...returnToParts] = (flow ?? "").split(".");
+  const returnTo = returnToParts.join(".");
   const code = params.get("code");
   const gotState = params.get("state") ?? "";
   if (!code || !state || !verifier || !timingSafeEqual(state, gotState)) fail("google");

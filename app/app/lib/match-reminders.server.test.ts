@@ -453,15 +453,27 @@ describe("result reminder 2nd morning after agreed time (#430)", () => {
     const sentMails = mails("match_result_reminder");
     expect(sentMails.map((m: any) => m.to).sort()).toEqual(PLAYERS(1, 4).map((p) => `${p}@x.hu`).sort());
     for (const m of sentMails as any[]) {
-      const row = h.raw.prepare("select text from email_messages where to_email = ? and kind = 'match_result_reminder'").get(m.to) as { text: string };
+      const row = h.raw
+        .prepare("select text, headers from email_messages where to_email = ? and kind = 'match_result_reminder'")
+        .get(m.to) as { text: string; headers: string };
       expect(row.text).toContain(`/matches/${id}`);
+      expect(row.text).toContain("nov. 10., kedd 18:00-ra");
+      expect(row.text).toContain("Ez egy automatikus értesítés – az eredményt ne válaszlevélben küldd, hanem a fenti linken írd be.");
       expect(row.text).toContain("Leiratkozás:");
-      // Names nobody else and shows no other player's email or phone.
+      expect(JSON.parse(row.headers)).toMatchObject({ "Auto-Submitted": "auto-generated" });
+      const isPair1 = m.to.startsWith("p1");
+      expect(row.text).toContain(isPair1 ? "Játékos 4A és Játékos 4B ellen" : "Játékos 1A és Játékos 1B ellen");
+      const partner = isPair1
+        ? m.to === "p1a@x.hu" ? "Játékos 1B" : "Játékos 1A"
+        : m.to === "p4a@x.hu" ? "Játékos 4B" : "Játékos 4A";
+      expect(row.text).not.toContain(partner);
+      // Shows no other player's email or phone and never leaks organizer info.
       for (const other of PLAYERS(1, 4)) {
         if (`${other}@x.hu` === m.to) continue;
         expect(row.text).not.toContain(`${other}@x.hu`);
-        expect(row.text).not.toContain(`Játékos ${other}`);
       }
+      expect(row.text).not.toContain("+36301234567");
+      expect(row.text).not.toContain("o@x.hu");
     }
 
     // Second run on Thu and Fri: not sent again.
@@ -530,3 +542,153 @@ describe("result reminder 2nd morning after agreed time (#430)", () => {
     expect(inbox("match_result_nudge_mon")).toHaveLength(4);
   });
 });
+
+describe("manual result reminders (#459)", () => {
+  beforeEach(freshDb);
+
+  const callManual = (now: Date, matchId?: number) =>
+    R.sendManualResultReminders({
+      actorId: "o",
+      leagueId: 1,
+      seasonId: 1,
+      phaseNumber: 1,
+      now,
+      ...(matchId !== undefined ? { matchId } : {}),
+    });
+
+  it("sends bulk and single-match reminders, excludes ineligible matches, shares slot=0 with cron, and enforces 6h cooldown + audit log", async () => {
+    const id14 = await schedule14(); // agreed slot: Thu 2026-11-12 18:00 Budapest
+    const id23 = matchOf(2, 3);
+    const id13 = matchOf(1, 3);
+    const id24 = matchOf(2, 4);
+    const id12 = matchOf(1, 2);
+    const id34 = matchOf(3, 4);
+
+    // Pair 2 vs 3: also scheduled for Thu 18:00 -> eligible.
+    expect(await M.matchStep("p2a", id23, { kind: "propose", ranges: hour(SLOTS), clubId: null }, at("2026-11-10", 11))).toMatchObject({ ok: true });
+    expect(await M.matchStep("p3a", id23, { kind: "accept", slot: SLOTS[0]! }, at("2026-11-10", 12))).toMatchObject({ ok: true });
+
+    // Pair 1 vs 3: result_pending (excluded).
+    expect(await M.matchStep("p1a", id13, { kind: "propose", ranges: hour(SLOTS), clubId: null }, at("2026-11-10", 11))).toMatchObject({ ok: true });
+    expect(await M.matchStep("p3a", id13, { kind: "accept", slot: SLOTS[0]! }, at("2026-11-10", 12))).toMatchObject({ ok: true });
+    h.raw.prepare("update matches set status = 'result_pending' where id = ?").run(id13);
+
+    // Pair 2 vs 4: disputed (excluded).
+    expect(await M.matchStep("p2a", id24, { kind: "propose", ranges: hour(SLOTS), clubId: null }, at("2026-11-10", 11))).toMatchObject({ ok: true });
+    expect(await M.matchStep("p4a", id24, { kind: "accept", slot: SLOTS[0]! }, at("2026-11-10", 12))).toMatchObject({ ok: true });
+    h.raw.prepare("update matches set status = 'disputed' where id = ?").run(id24);
+
+    // Pair 1 vs 2: final (excluded).
+    expect(await M.matchStep("p1a", id12, { kind: "propose", ranges: hour(SLOTS), clubId: null }, at("2026-11-10", 11))).toMatchObject({ ok: true });
+    expect(await M.matchStep("p2a", id12, { kind: "accept", slot: SLOTS[0]! }, at("2026-11-10", 12))).toMatchObject({ ok: true });
+    h.raw.prepare("update matches set status = 'final' where id = ?").run(id12);
+
+    // Pair 3 vs 4: future slot Sun 2026-11-15 18:00 (excluded when now is Fri 10:00).
+    expect(await M.matchStep("p3a", id34, { kind: "propose", ranges: hour([at("2026-11-15", 18), at("2026-11-16", 19), at("2026-11-17", 10)]), clubId: null }, at("2026-11-10", 11))).toMatchObject({ ok: true });
+    expect(await M.matchStep("p4a", id34, { kind: "accept", slot: at("2026-11-15", 18) }, at("2026-11-10", 12))).toMatchObject({ ok: true });
+
+    h.raw.exec("delete from notifications");
+    h.raw.exec("delete from email_messages");
+    h.sent = [];
+
+    // Single-match send for id23 first at Fri 2026-11-13 08:00.
+    const singleNow = at("2026-11-13", 8);
+    const singleRes = await callManual(singleNow, id23);
+    expect(singleRes).toMatchObject({ ok: true });
+    await settleBackground();
+
+    expect(inbox("match_result_reminder").map((n: any) => `${n.user}:${n.url}`).sort()).toEqual(
+      PLAYERS(2, 3).map((p) => `${p}:/matches/${id23}`).sort(),
+    );
+    expect(pushQueue("match_result_reminder").map((n: any) => n.user).sort()).toEqual(PLAYERS(2, 3).sort());
+    expect(mails("match_result_reminder").map((m: any) => m.to).sort()).toEqual(PLAYERS(2, 3).map((p) => `${p}@x.hu`).sort());
+    expect(all("select match_id, slot from match_reminders where kind = 'match_result_reminder' order by match_id")).toEqual([{ match_id: id23, slot: 0 }]);
+
+    // Bulk send 1 hour later (Fri 09:00): skips id23 (in 6h cooldown), reminds id14, claims slot = 0 for id14 too.
+    const bulkNow = at("2026-11-13", 9);
+    const bulkRes = await callManual(bulkNow);
+    expect(bulkRes).toMatchObject({ ok: true });
+    await settleBackground();
+
+    expect(inbox("match_result_reminder")).toHaveLength(8);
+    expect(mails("match_result_reminder")).toHaveLength(8);
+    expect(all("select match_id, slot from match_reminders where kind = 'match_result_reminder' order by match_id")).toEqual([
+      { match_id: id14, slot: 0 },
+      { match_id: id23, slot: 0 },
+    ]);
+
+    // Audit log recorded both sends.
+    expect(all("select actor_id, action, target from audit_log where action = 'match.result_reminder' order by id")).toEqual([
+      { actor_id: "o", action: "match.result_reminder", target: `match:${id23}` },
+      { actor_id: "o", action: "match.result_reminder", target: "season:1" },
+    ]);
+
+    // Immediate retry within 6h is refused cleanly with no duplicate notifications/emails.
+    const retryRes = await callManual(at("2026-11-13", 11));
+    expect(retryRes).toMatchObject({ ok: false });
+    expect(inbox("match_result_reminder")).toHaveLength(8);
+    expect(mails("match_result_reminder")).toHaveLength(8);
+
+    // Next morning auto cron (Sat 2026-11-14 07:00): id14 & id23 already claimed slot=0 so auto cron doesn't resend day-2 morning duplicate!
+    await run(at("2026-11-14", 7));
+    expect(inbox("match_result_reminder")).toHaveLength(8);
+    expect(mails("match_result_reminder")).toHaveLength(8);
+
+    // After 6h cooldown passes (Fri 16:00 for single/bulk, or after 6h -> Sat 10:00): organizer can resend manually.
+    const resendRes = await callManual(at("2026-11-14", 10), id14);
+    expect(resendRes).toMatchObject({ ok: true });
+    await settleBackground();
+    expect(inbox("match_result_reminder")).toHaveLength(12);
+    expect(mails("match_result_reminder")).toHaveLength(12);
+  });
+
+  it("excludes open no-show reports, withdrawn pairs, past-resolution rounds, and respects opt-outs / suppressions / deleted users", async () => {
+    const id14 = await schedule14(); // Thu 2026-11-12 18:00
+    const id23 = matchOf(2, 3);
+    expect(await M.matchStep("p2a", id23, { kind: "propose", ranges: hour(SLOTS), clubId: null }, at("2026-11-10", 11))).toMatchObject({ ok: true });
+    expect(await M.matchStep("p3a", id23, { kind: "accept", slot: SLOTS[0]! }, at("2026-11-10", 12))).toMatchObject({ ok: true });
+
+    // Open no-show report on id23 excludes id23.
+    h.raw
+      .prepare("insert into no_show_reports (match_id, pair_id, reported_by, reported_at, status) values (?, 2, 'p2a', ?, 'open')")
+      .run(id23, sec("2026-11-12T18:00:00Z"));
+
+    // Opt-out (email only vs all in-app/push), bounced suppression, and soft-deleted user on id14:
+    // p1a: opted out of channel:email -> still gets in-app, NO email.
+    // p1b: suppressed email -> still gets in-app, NO email.
+    // p4a: deleted_at set -> NO in-app, NO email.
+    // p4b: active -> gets both in-app and email.
+    h.raw.exec("insert into notification_opt_outs (user_id, kind) values ('p1a', 'channel:email')");
+    h.raw.exec("insert into email_suppressions (email, reason) values ('p1b@x.hu', 'bounced')");
+    h.raw.exec(
+      `update users set deleted_at = ${sec("2026-11-12T19:00:00Z")}, email = 'deleted-p4a@deleted.invalid', name = 'Törölt játékos' where id = 'p4a'`,
+    );
+
+    h.raw.exec("delete from notifications");
+    h.raw.exec("delete from email_messages");
+    h.sent = [];
+
+    const res = await callManual(at("2026-11-13", 10));
+    expect(res).toMatchObject({ ok: true });
+    await settleBackground();
+
+    // Only id14 sent, excluding deleted p4a -> 3 notifications, 1 email (p4b).
+    expect(inbox("match_result_reminder").map((n: any) => n.user).sort()).toEqual(["p1a", "p1b", "p4b"]);
+    expect(mails("match_result_reminder").map((m: any) => m.to)).toEqual(["p4b@x.hu"]);
+
+    // Withdrawing a pair excludes id14 too, and resolution window (Tue Dec 1 after Mon Nov 30 09:00) blocks manual reminders.
+    const stateBeforeResolve = await R.roundManualResultReminderState(1, 1, at("2026-11-13", 11));
+    expect(stateBeforeResolve.beforeResolution).toBe(true);
+    expect(stateBeforeResolve.eligibleMatchIds).toEqual([]); // id14 just reminded (<6h), id23 has open no-show
+
+    const stateAfterResolve = await R.roundManualResultReminderState(1, 1, at("2026-12-01", 10));
+    expect(stateAfterResolve.beforeResolution).toBe(false);
+    expect(await callManual(at("2026-12-01", 10))).toMatchObject({ ok: false });
+
+    // Withdrawn pair in id23 after resolving no-show leaves it ineligible.
+    h.raw.prepare("delete from no_show_reports where match_id = ?").run(id23);
+    h.raw.prepare("update group_pairs set withdrawn_at = ? where pair_id = 2").run(sec("2026-11-13T08:00:00Z"));
+    expect(await callManual(at("2026-11-14", 10), id23)).toMatchObject({ ok: false });
+  });
+});
+

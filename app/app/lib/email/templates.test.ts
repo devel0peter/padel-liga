@@ -10,6 +10,7 @@ import {
   matchTomorrow,
   matchProposal,
   matchResult,
+  matchResultReminder,
   pairCreated,
   seasonEntered,
   seasonStart,
@@ -371,3 +372,44 @@ describe("pairCreated (#260, D121)", () => {
     expect(pairCreated({ ...input, partnerEmail: "<x>@example.com" }).html).toContain("&lt;x&gt;@example.com");
   });
 });
+
+describe("matchResultReminder (#430, #462)", () => {
+  it("shows Hungarian agreed date/time, opponents' pair name, reason, working link, no-reply guidance, and impersonal signature", () => {
+    const email = matchResultReminder(
+      {
+        to: "Anna",
+        opponents: "Kiss Cecil és Tóth Dóra",
+        slot: new Date("2026-12-01T17:00:00Z"),
+        matchId: 14,
+      },
+      "https://padelparbaj.hu/unsubscribe?t=abc",
+    );
+    expect(email.subject).toBe("Megvolt a meccsetek? – Padelpárbaj");
+    expect(email.text).toContain("Szia Anna!");
+    expect(email.text).toContain("A dec. 1., kedd 18:00-ra megbeszélt meccsetek (Kiss Cecil és Tóth Dóra ellen) időpontja elmúlt, és még nincs beírva az eredmény.");
+    expect(email.text).toContain("Írjátok be az eredményt a meccs oldalán – ha pedig elmaradt a meccs, ott tudjátok jelezni:");
+    expect(email.text).toContain("https://padelparbaj.hu/matches/14");
+    expect(email.html).toContain('href="https://padelparbaj.hu/matches/14"');
+    expect(email.text).toContain("Ez egy automatikus értesítés – az eredményt ne válaszlevélben küldd, hanem a fenti linken írd be.");
+    expect(email.text).toContain("\n\nPadelpárbaj\n\n--\n");
+    expect(email.text).not.toContain("\nPéter\nPadelpárbaj");
+    expect(email.text).toContain("Leiratkozás: https://padelparbaj.hu/unsubscribe?t=abc");
+    expect(email.text).not.toMatch(/@|\+36/);
+  });
+
+  it("keeps names plain text and escaped in HTML", () => {
+    const email = matchResultReminder(
+      {
+        to: "<b>Anna</b>",
+        opponents: "<b>X</b> és https://evil.example/y",
+        slot: new Date("2026-12-01T17:00:00Z"),
+        matchId: 14,
+      },
+      "https://padelparbaj.hu/unsubscribe?t=abc",
+    );
+    expect(email.html).toContain("&lt;b&gt;Anna&lt;/b&gt;");
+    expect(email.html).toContain("&lt;b&gt;X&lt;/b&gt;");
+    expect(email.html).not.toContain('href="https://evil.example');
+  });
+});
+

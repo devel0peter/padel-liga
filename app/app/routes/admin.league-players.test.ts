@@ -118,17 +118,22 @@ describe("Játékosok (#301)", () => {
     expect((await page("", cookie)).counts).toEqual({ no_pair: 4, seeking: 2, paired: 4, entered: 2, not_entered: 6, missing: 1 });
   });
 
-  it("shows phone numbers to call and email addresses to write (D126, D187)", async () => {
+  it("shows phone numbers to call and email addresses to write on Játékosok and Várakozók (D126, D187, #458)", async () => {
     for (const cookie of [await cookieFor("admin", "superadmin"), await cookieFor("szervezo", "player", 1)]) {
       const all = await page("", cookie);
       expect(all.rows.find((r: any) => r.id === "a")?.email).toContain("@");
       expect(all.rows.find((r: any) => r.id === "a")?.phone).toBe("+36 30 123 4567");
+      const waitingPage = await page("?tab=waiting", cookie);
+      expect(waitingPage.waiting.notEnteredPairs[0]?.players.map((p: any) => p.email)).toEqual(["c@x.hu", "d@x.hu"]);
+      expect(waitingPage.waiting.seekingSingles.map((s: any) => s.email)).toEqual(["k@x.hu", "m@x.hu"]);
+      expect(waitingPage.waiting.otherSingles.map((s: any) => s.email)).toEqual(["g@x.hu", "n@x.hu"]);
     }
   });
 
   it("refuses a Játékos and another league's Szervező (403); offers Levél nekik to the Admin only", async () => {
     for (const cookie of [await cookieFor("jatekos", "player"), await cookieFor("masik", "player", 2)]) {
       expect(await status(page("", cookie))).toBe(403);
+      expect(await status(page("?tab=waiting", cookie))).toBe(403);
       expect(await status(post(cookie, ["g", "k"]))).toBe(403);
     }
     expect((await page("", await cookieFor("admin", "superadmin"))).canMail).toBe(true);

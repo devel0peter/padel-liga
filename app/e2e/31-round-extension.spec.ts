@@ -6,11 +6,15 @@
 // gives every player of the round a notice and an email. A player gets 403.
 // Puts every date back at the end, so 99-round-switch sees the seeded
 // calendar.
+import { addDays, budapestDay, budapestTime } from "@padel-liga/rules";
 import { expect, test } from "@playwright/test";
 
 import { ORGANIZER, PAIRS, as, content, d1, d1Delete, d1Update, seasonPath, visit } from "./support";
 
-const WEEK = 7 * 86400;
+// Shift a Budapest wall-clock timestamp by `days` calendar days (DST-safe:
+// Europe/Budapest clock changes shift UTC seconds by ±1 hour).
+const shiftDays = (sec: number, days: number, hour: number, minute: number) =>
+  Math.floor(budapestTime(addDays(budapestDay(new Date(sec * 1000)), days), hour, minute).getTime() / 1000);
 
 test("Szezonok: round 1 two weeks longer, rounds 2–4 two weeks later; a player can't", async ({ browser }) => {
   const { context, page } = await as(browser, ORGANIZER.email);
@@ -37,10 +41,10 @@ test("Szezonok: round 1 two weeks longer, rounds 2–4 two weeks later; a player
     await expect(page.getByRole("status")).toContainText("Meghosszabbítottad a kört. Új határidő:");
 
     const after = phases();
-    expect(after[0]).toEqual({ ...before[0], deadline: before[0]!.deadline + 2 * WEEK });
+    expect(after[0]).toEqual({ ...before[0], deadline: shiftDays(before[0]!.deadline, 14, 23, 59) });
     for (const n of [1, 2, 3]) {
-      expect(after[n]!.starts_at - before[n]!.starts_at).toBe(2 * WEEK);
-      expect(after[n]!.deadline - before[n]!.deadline).toBe(2 * WEEK);
+      expect(after[n]!.starts_at).toBe(shiftDays(before[n]!.starts_at, 14, 0, 0));
+      expect(after[n]!.deadline).toBe(shiftDays(before[n]!.deadline, 14, 23, 59));
     }
     expect(d1(`select distinct deadline from matches where id in (${roundOne})`)).toEqual([{ deadline: after[0]!.deadline }]);
     expect(d1(`select count(*) as n from audit_log where action = 'phase.extend' and target = 'season:${id}'`)).toEqual([{ n: 1 }]);

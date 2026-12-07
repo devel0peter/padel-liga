@@ -157,7 +157,7 @@ describe("myLeagueCards", () => {
     let [card] = await myLeagueCards(asUser("x"), IN_ROUND_1);
     expect(card).toMatchObject({ pair: { partner: "Tag y" }, place: null, joins: null, entry: { kind: "apply", late: true } });
     // "Nevezünk" on the card: the same action as on Kezdőlap.
-    const answer = await myLeaguesAction(asUser("x"), formOf({ intent: "enter", season: "1" }));
+    const answer = await myLeaguesAction(asUser("x"), formOf({ intent: "enter", season: "1" }), IN_ROUND_1);
     expect(answer).toMatchObject({ season: 1, notice: expect.stringContaining("a 2. körtől") });
     [card] = await myLeagueCards(asUser("x"), IN_ROUND_1);
     expect(card).toMatchObject({ place: null, joins: { round: 2, startsAt: at(STARTS[1]!) } });

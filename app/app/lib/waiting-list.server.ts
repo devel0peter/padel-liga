@@ -3,19 +3,21 @@ import { alias } from "drizzle-orm/sqlite-core";
 
 import { db } from "~/db/client.server";
 import { groupPairs, groups, pairs, partnerSearches, seasonEntries, seasonPhases, seasons, users } from "~/db/schema";
+import { isAnonymizedEmail } from "./account-deletion";
 import { memberOf } from "./league-members.server";
 import { committedPartner } from "./pairs.server";
 import { formatPhone } from "./phone";
 import { averageElo } from "./season-entries";
 
-// Várakozók tab on Játékosok (#380, #381): pairs and singles in a league who
-// are not in the current running round. Never includes email addresses.
+// Várakozók tab on Játékosok (#380, #381, #458): pairs and singles in a league who
+// are not in the current running round. Includes phone and email (D187) for the
+// league's Szervező and the Admin only.
 
 export type WaitingPair = {
   pairId: number;
   players: [
-    { id: string; name: string; level: string | null; phone: string },
-    { id: string; name: string; level: string | null; phone: string },
+    { id: string; name: string; level: string | null; phone: string; email: string | null },
+    { id: string; name: string; level: string | null; phone: string; email: string | null },
   ];
   averageElo: number | null;
   joinsPhase: number | null;
@@ -28,6 +30,7 @@ export type WaitingSingle = {
   name: string;
   level: string | null;
   phone: string;
+  email: string | null;
   seeking: boolean;
   since: Date;
   isNew: boolean;
@@ -68,11 +71,13 @@ export async function leagueWaitingList(leagueId: number, now = new Date()): Pro
         aLevel: playerA.level,
         aElo: playerA.elo,
         aPhone: playerA.phone,
+        aEmail: playerA.email,
         bId: playerB.id,
         bName: playerB.name,
         bLevel: playerB.level,
         bElo: playerB.elo,
         bPhone: playerB.phone,
+        bEmail: playerB.email,
       })
       .from(pairs)
       .innerJoin(playerA, eq(playerA.id, pairs.playerA))
@@ -85,6 +90,7 @@ export async function leagueWaitingList(leagueId: number, now = new Date()): Pro
         name: users.name,
         level: users.level,
         phone: users.phone,
+        email: users.email,
         createdAt: users.createdAt,
         seeking: partnerSearches.seeking,
         seekingSince: partnerSearches.updatedAt,
@@ -152,8 +158,8 @@ export async function leagueWaitingList(leagueId: number, now = new Date()): Pro
     const base = {
       pairId: p.pairId,
       players: [
-        { id: p.aId, name: p.aName, level: p.aLevel, phone: formatPhone(p.aPhone) },
-        { id: p.bId, name: p.bName, level: p.bLevel, phone: formatPhone(p.bPhone) },
+        { id: p.aId, name: p.aName, level: p.aLevel, phone: formatPhone(p.aPhone), email: isAnonymizedEmail(p.aEmail) ? null : p.aEmail },
+        { id: p.bId, name: p.bName, level: p.bLevel, phone: formatPhone(p.bPhone), email: isAnonymizedEmail(p.bEmail) ? null : p.bEmail },
       ] as WaitingPair["players"],
       averageElo: averageElo({ level: p.aLevel, elo: p.aElo }, { level: p.bLevel, elo: p.bElo }),
     };
@@ -193,6 +199,7 @@ export async function leagueWaitingList(leagueId: number, now = new Date()): Pro
       name: s.name || "Névtelen",
       level: s.level,
       phone: formatPhone(s.phone),
+      email: isAnonymizedEmail(s.email) ? null : s.email,
       seeking,
       since,
       isNew: s.createdAt.getTime() >= newCutoff,

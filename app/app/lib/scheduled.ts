@@ -33,8 +33,13 @@ async function runBackup(backup: Jobs["backup"]): Promise<void> {
     if (r.status === "progress") logInfo("backup step", { requestId, pieces: r.parts, table: r.table, calls: r.ops });
     if (r.status === "finished") {
       const ceiling = { pieces: r.parts, maxPieces: r.maxParts, ceilingPercent: ceilingPercent(r.parts, r.maxParts) };
-      logInfo("backup finished", { requestId, file: r.key, bytes: r.bytes, ...ceiling, deletedFiles: r.deleted, calls: r.ops });
+      const fileCeiling =
+        r.files !== undefined && r.maxFiles !== undefined
+          ? { files: r.files, maxFiles: r.maxFiles, fileCeilingPercent: ceilingPercent(r.files, r.maxFiles) }
+          : null;
+      logInfo("backup finished", { requestId, file: r.key, bytes: r.bytes, ...ceiling, ...(fileCeiling ?? {}), deletedFiles: r.deleted, calls: r.ops });
       if (nearCeiling(r.parts, r.maxParts)) logWarn("backup near size ceiling", { requestId, bytes: r.bytes, ...ceiling });
+      if (fileCeiling && nearCeiling(r.files!, r.maxFiles!)) logWarn("backup near file ceiling", { requestId, ...fileCeiling });
     }
   } catch (error) {
     logError("backup failed", { requestId, error });

@@ -58,6 +58,19 @@ export function can(actor: Actor | null, permission: Permission): boolean {
   }
 }
 
+export function isAdminOnlyPermission(permission: Permission): boolean {
+  switch (permission.kind) {
+    case "app.enter":
+    case "admin.enter":
+    case "league.manage":
+      return false;
+    case "clubs.manage":
+      return permission.city === undefined;
+    default:
+      return true;
+  }
+}
+
 export type RoleLabel = "Admin" | "Szervező" | "Játékos";
 
 export function roleLabel(actor: Pick<Actor, "platformRole" | "leagues">): RoleLabel {

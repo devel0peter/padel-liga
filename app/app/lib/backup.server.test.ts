@@ -181,7 +181,7 @@ describe("exportStep", () => {
       for (let i = 0; i < 20; i++) raw.exec(`INSERT INTO job_runs (key, done_at) VALUES ('k${i}', 1790000000)`);
       const c = new Counter();
       const { bucket } = fakeBucket(c);
-      return runAll(raw, c, bucket, { maxOps, pageRows: 1, stepChars: 1 });
+      return runAll(raw, c, bucket, { maxOps, pageRows: 1, stepChars: 1, maxFiles: LIMITS.maxFiles });
     };
     // One row a piece: how many pieces this database makes.
     const free = (await pieces(200)).results.at(-1);
@@ -240,7 +240,7 @@ describe("exportStep", () => {
 
   // One page of two rows per run, so a table with three rows is cut by a step
   // boundary (#179).
-  const ONE_PAGE_A_RUN = { maxOps: 40, pageRows: 2, stepChars: 1 };
+  const ONE_PAGE_A_RUN = { maxOps: 40, pageRows: 2, stepChars: 1, maxFiles: LIMITS.maxFiles };
   // Runs `write` once, just before the second page of `table` is read.
   const betweenPages = (table: string, write: () => void) => {
     let pages = 0;
@@ -479,6 +479,28 @@ describe("exportStep", () => {
     expect(files.has("daily/padel-liga-2026-09-01.sql")).toBe(false);
     expect(files.has("daily/readme.txt")).toBe(true);
     expect(results.at(-1).deleted).toBe(6);
+    expect(results.at(-1).maxFiles).toBe(50);
+    expect(typeof results.at(-1).files).toBe("number");
+  });
+
+  it("stops before writing the daily file when daily/ already holds maxFiles files", async () => {
+    const raw = migratedDatabase();
+    const c = new Counter();
+    const full = Array.from(
+      { length: 50 },
+      (_, i) => `daily/padel-liga-2026-${String(Math.floor(i / 25) + 8).padStart(2, "0")}-${String((i % 25) + 1).padStart(2, "0")}.sql`,
+    );
+    const { files, bucket } = fakeBucket(c, full);
+    const dailyPuts: string[] = [];
+    const put = bucket.put.bind(bucket);
+    (bucket as any).put = async (key: string, ...rest: any[]) => {
+      if (key.startsWith("daily/")) dailyPuts.push(key);
+      return (put as any)(key, ...rest);
+    };
+    await expect(runAll(raw, c, bucket)).rejects.toThrow(/50|file ceiling|maxFiles/i);
+    expect(dailyPuts).toEqual([]);
+    expect(files.has(FILE)).toBe(false);
+    expect([...files.keys()].filter((k) => k.startsWith("daily/"))).toHaveLength(50);
   });
 
   it("keeps the old files while the new one isn't written", async () => {

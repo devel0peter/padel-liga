@@ -36,7 +36,8 @@ test("45. Előzetes beosztás: the new pair of a partner change in the old pair'
   );
   try {
     const { context, page } = await as(browser, ORGANIZER.email);
-    await visit(page, `${await seasonPath(page)}/groups`);
+    await visit(page, `${await seasonPath(page)}/rounds/2/switch`);
+    await expect(content(page)).toContainText("Állandó partnercserék");
     const preview = content(page).getByRole("region", { name: "Előzetes beosztás: ha most érne véget a kör" });
     await expect(preview).toBeVisible();
     const text = `Partnercsere: ${p!.b_name} helyett ${OUTSIDER.name}`;

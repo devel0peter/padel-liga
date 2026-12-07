@@ -47,9 +47,12 @@ test.afterAll(removeOwnRows);
 const card = (page: Page) => page.getByRole("region", { name: `${CITY.name}: a liga állása` });
 
 async function enter(page: Page, a: string, b: string) {
-  const row = content(page).getByRole("row").filter({ hasText: a }).filter({ hasText: b });
-  await row.getByRole("button", { name: "Benevezés" }).click();
+  const row = content(page).getByRole("table", { name: "Párok listája" }).getByRole("row").filter({ hasText: a }).filter({ hasText: b });
   const dialog = page.getByRole("alertdialog");
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await row.getByRole("button", { name: "Benevezés" }).click();
+    await expect(dialog).toBeVisible({ timeout: 2000 });
+  }).toPass();
   await dialog.getByRole("button", { name: "Benevezés", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(row).toContainText(/Nevezés \(.+\): Nevezett/);
@@ -60,8 +63,10 @@ test("a first season opens without dates and starts by itself at the minimum ent
 
   // Szezonok: the first season, without a registration deadline or start date.
   await visit(page, `/admin/leagues/${LEAGUE.slug}/seasons`);
-  await content(page).getByRole("radio", { name: /Első szezon: akkor indul, ha összegyűlik a minimum nevezés \(5 pár\)/ }).click();
-  await expect(content(page).locator("#firstPhaseStart")).toHaveCount(0);
+  await expect(async () => {
+    await content(page).getByRole("radio", { name: /Első szezon: akkor indul, ha összegyűlik a minimum nevezés \(5 pár\)/ }).click();
+    await expect(content(page).locator("#firstPhaseStart")).toHaveCount(0, { timeout: 2000 });
+  }).toPass();
   await expect(content(page).locator("#registrationCloses")).toHaveCount(0);
   await content(page).getByLabel("Név").fill(SEASON);
   await content(page).getByRole("button", { name: "Létrehozás" }).click();

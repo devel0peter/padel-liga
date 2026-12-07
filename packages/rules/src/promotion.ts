@@ -1,16 +1,16 @@
-// The round switch (spec section 10, szabalyzat section 7, #12): promotion
-// and relegation of the continuing pairs, the pairs that leave (withdrawn,
-// a 3rd strike, opted out, dissolved, taken out) removed afterwards with the groups
-// re-cut top-down, then the new pairs placed one by one. Pure: no I/O.
-import { divisionOf } from "./divisions";
-import { seedOrder } from "./groups";
+// The round switch (spec section 10, szabalyzat section 7, #12, #463):
+// promotion and relegation of the continuing pairs, leavers removed and holes
+// filled top-down by pótfeljutás, permanent partner changes keeping spots, and
+// new pairs placed at the bottom of their rating-band division with flexible
+// 3-pair groups and zero Elo reshuffling. Pure: no I/O.
+import { DIVISIONS, divisionSizes, type Division } from "./divisions";
 import { groupSizes, type SeedablePair } from "./seeding";
 
 /** A full group (spec 4). */
 export const FULL_GROUP = 4;
 
-/** The default number of fast switches of a league (spec 10: the first switch only). */
-export const DEFAULT_FAST_SWITCHES = 1;
+/** The default number of fast switches of a league (#463: 1-up/1-down everywhere). */
+export const DEFAULT_FAST_SWITCHES = 0;
 
 /**
  * Whether the switch after `endingPhase` is a fast-calibration switch: only
@@ -35,13 +35,11 @@ export function borderSwaps(upper: number, lower: number, fast: boolean): number
  * table order, withdrawn pairs left out as in the table, rules 2), top group
  * first. At every border the lower group's top pairs go up and the upper
  * group's bottom pairs go down (borderSwaps); nobody goes up from the top
- * group or down from the bottom one. A group too small for both moves sends
+ * group or down from the bottom one. A group too small for both sends
  * its winners up first (a single pair goes up, never both ways).
  *
- * Each resulting group lists its pairs by last-phase group, then place
- * (spec 10, season switch step 4): the pairs relegated into it, its own
- * pairs that stay, then the pairs promoted into it. The re-cut after the
- * leavers are removed follows this order.
+ * Each resulting group lists its pairs by origin/merit (relegated from above,
+ * stayed by place, promoted from below).
  */
 export function promoteAndRelegate<T>(tables: readonly (readonly T[])[], fast: boolean): T[][] {
   const last = tables.length - 1;
@@ -78,120 +76,26 @@ function cut<T>(order: readonly T[], sizes: readonly number[]): T[][] {
 }
 
 /**
- * Removes the leaving pairs and re-cuts the rest top-down into groups of the
- * section 4 sizes, so pairs below move up into the holes (spec 8 and 10).
+ * Target division for a new pair from its own rating band (#463, spec 10):
+ * `< 1150` → rookie, `1150..1349` → rez, `>= 1350` → bronz.
  */
-export function recut<T>(groups: readonly (readonly T[])[], leaves: (pair: T) => boolean): T[][] {
-  const order = groups.flat().filter((p) => !leaves(p));
-  return cut(order, switchSizes(order.length));
-}
-
-function average(group: readonly SeedablePair[]): number | null {
-  return group.length === 0 ? null : group.reduce((n, p) => n + p.averageElo, 0) / group.length;
+export function targetDivision(rating: number): Division {
+  if (rating < 1150) return "rookie";
+  if (rating < 1350) return "rez";
+  return "bronz";
 }
 
 /**
- * A new pair's target group (spec 10): the highest group, other than the top
- * one, whose average pair Elo is at most the pair's rating, else the bottom
- * group; with a single group, that group. Groups without pairs yet (new ones
- * in the plan) are skipped in the search. Index 0 = 1. csoport.
+ * 0-based index of the bottom group of `division` in a `groupCount`-group
+ * ladder (`divisionSizes` / `divisionOf` equal thirds). Falls back to the
+ * lowest available division when fewer than 3 groups exist.
  */
-export function targetGroup(groups: readonly (readonly SeedablePair[])[], rating: number): number {
-  if (groups.length <= 1) return 0;
-  for (let i = 1; i < groups.length; i++) {
-    const avg = average(groups[i]!);
-    if (avg !== null && avg <= rating) return i;
-  }
-  return groups.length - 1;
-}
-
-/**
- * The group a new pair enters (spec 10): the bottom group of its target
- * group's division (spec 4), among `groupCount` groups. Index 0 = 1. csoport.
- */
-export function entryGroup(target: number, groupCount: number): number {
-  const division = divisionOf(target + 1, groupCount);
-  let bottom = target;
-  while (bottom + 1 < groupCount && divisionOf(bottom + 2, groupCount) === division) bottom++;
-  return bottom;
-}
-
-/** The index of a group's lowest-Elo pair; of equals, the last one. */
-function lowest(group: readonly SeedablePair[]): number {
-  let at = 0;
-  group.forEach((p, i) => {
-    if (p.averageElo <= group[at]!.averageElo) at = i;
-  });
-  return at;
-}
-
-/**
- * Places the new pairs (late entries, re-formed pairs, returning players)
- * into the groups of the continuing pairs (spec 10, decision log
- * D107f, Peter 2026-11-05). A pair's rating is its average Elo: each
- * player's current Elo, the level's starting value before a rated match,
- * with no discount.
- * 1. The group sizes are planned first, for the final count (spec 4: groups
- *    of 4, 3s only at the bottom); more pairs can mean more groups.
- * 2. The pairs go one by one, highest rating first (ties in entry order).
- * 3. Each enters the bottom group of its target group's division
- *    (targetGroup, entryGroup, with the planned group count).
- * 4. The nearest real free spot at or below that group (a group that has
- *    pairs and fewer than its planned size: a group of 3, a spot left by a
- *    leaver) takes it. Otherwise it goes into that group, and while a group
- *    is over its planned size its lowest-Elo pair moves down one group,
- *    until a group has room.
- * Returns new groups; the input is unchanged.
- */
-export function placeNewPairs<T extends SeedablePair>(groups: readonly (readonly T[])[], newPairs: readonly T[]): T[][] {
-  if (newPairs.length === 0) return groups.map((g) => [...g]);
-  const sizes = switchSizes(groups.reduce((n, g) => n + g.length, 0) + newPairs.length);
-  // More pairs never mean fewer groups, so every continuing group has a
-  // place in the plan; the new groups start empty at the bottom.
-  const next: T[][] = sizes.map((_, i) => [...(groups[i] ?? [])]);
-  const placed = new Set<T>(newPairs);
-  for (const pair of [...newPairs].sort((a, b) => b.averageElo - a.averageElo)) {
-    const entry = entryGroup(targetGroup(next, pair.averageElo), next.length);
-    const free = next.findIndex((g, i) => i >= entry && g.length > 0 && g.length < sizes[i]!);
-    next[free >= 0 ? free : entry]!.push(pair);
-    fitToPlan(next, sizes, (p) => placed.has(p));
-  }
-  return next;
-}
-
-/**
- * The index of the pair that moves up from a group into a hole above it:
- * the best continuing pair, so a new pair stays where it was placed; of
- * equals, the first one. A group of new pairs only gives its best one:
- * when the continuing pairs can't fill the groups above, a new pair moves
- * up so the planned sizes hold (Peter, 2026-11-05, D107f).
- */
-function upwards<T extends SeedablePair>(group: readonly T[], isNew: (pair: T) => boolean): number {
-  let at = -1;
-  group.forEach((p, i) => {
-    if (!isNew(p) && (at < 0 || p.averageElo > group[at]!.averageElo)) at = i;
-  });
-  if (at >= 0) return at;
-  group.forEach((p, i) => {
-    if (at < 0 || p.averageElo > group[at]!.averageElo) at = i;
-  });
-  return at;
-}
-
-/**
- * Brings the groups to their planned sizes, top-down, in place: a group over
- * its size passes its lowest-Elo pair one group down, and a group short of
- * it (a hole above the entry group, which the plan keeps at 4) takes the
- * best continuing pair of the group below, so continuing pairs move up into
- * the hole, a new pair stays in the group it entered (or below, pushed
- * down), and the 3s stay at the bottom.
- */
-function fitToPlan<T extends SeedablePair>(groups: T[][], sizes: readonly number[], isNew: (pair: T) => boolean): void {
-  for (let i = 0; i < groups.length - 1; i++) {
-    const below = groups[i + 1]!;
-    while (groups[i]!.length > sizes[i]!) below.push(groups[i]!.splice(lowest(groups[i]!), 1)[0]!);
-    while (groups[i]!.length < sizes[i]! && below.length > 0) groups[i]!.push(below.splice(upwards(below, isNew), 1)[0]!);
-  }
+export function divisionBottom(division: Division, groupCount: number): number {
+  if (groupCount <= 0) return 0;
+  const sizes = divisionSizes(groupCount);
+  if (division === "bronz") return sizes.bronz - 1;
+  if (division === "rez") return sizes.rez > 0 ? sizes.bronz + sizes.rez - 1 : groupCount - 1;
+  return groupCount - 1;
 }
 
 /**
@@ -270,7 +174,7 @@ export interface RoundSwitchInput<T extends SeedablePair> {
   readonly fast: boolean;
   /** Pairs of the tables that leave after promotion and relegation: a 3rd strike, opted out, dissolved, taken out (leaveReason). */
   readonly leaves: (pair: T) => boolean;
-  /** New pairs (late entries, re-formed pairs, returning players), in entry order: it breaks rating ties. */
+  /** New pairs (late entries, re-formed pairs, returning players), in entry order. */
   readonly newPairs: readonly T[];
   /** Permanent partner changes that start at this switch (#403), in the order they became final. */
   readonly changes?: readonly PartnerChange<T>[];
@@ -289,10 +193,9 @@ export interface PartnerChange<T> {
 /**
  * The new pairs of permanent partner changes take their old pairs' spots
  * (#403, spec 10, D179): each old pair still in the groups after promotion,
- * relegation and the leavers' re-cut is replaced, in place, by its new pair.
- * A change whose old pair is not there (it left by a 3rd strike, or was
- * withdrawn mid-phase) has no spot to keep: its new pair comes back in
- * `unplaced`, for the new-pair rules (placeNewPairs). Returns new groups.
+ * relegation and leavers is replaced, in place, by its new pair. A change
+ * whose old pair is not there has no spot to keep: its new pair comes back in
+ * `unplaced`. Returns new groups.
  */
 export function keepSpots<T>(groups: readonly (readonly T[])[], changes: readonly PartnerChange<T>[]): { groups: T[][]; unplaced: T[] } {
   const by = new Map(changes.map((c) => [c.old, c.pair]));
@@ -308,17 +211,396 @@ export function keepSpots<T>(groups: readonly (readonly T[])[], changes: readonl
   return { groups: out, unplaced: changes.filter((c) => !kept.has(c.old)).map((c) => c.pair) };
 }
 
+/** Structured movement reason for every pair in the next round (#463). */
+export type MoveReason = "promoted" | "relegated" | "stayed" | "extra_promoted" | "shifted_for_new_pair" | "new";
+
+export interface RoundSwitchDraft<T> {
+  readonly groups: T[][];
+  readonly reasons: Map<T, MoveReason>;
+}
+
+type OriginRole = "fromAbove" | "stay" | "fromBelow" | "new";
+
+interface Entry<T> {
+  pair: T;
+  role: OriginRole;
+  origGroup: number | null;
+  origPlace: number;
+  reason: MoveReason;
+}
+
+const ROLE_ORDER: Record<OriginRole, number> = { fromAbove: 0, stay: 1, fromBelow: 2, new: 3 };
+
 /**
- * The next phase's draft groups (spec 10): promotion and relegation of the
- * ending phase's tables, the leavers removed and the groups re-cut top-down,
- * the new pairs of permanent partner changes put in their old pairs' spots
- * (keepSpots, #403), then the new pairs placed (placeNewPairs): the late
- * entries first, then the partner changes whose old pair left.
- * Each group comes out by seed: average Elo, strongest first (ties keep the
- * order above). Top group first.
+ * Picks the best pair from a lower group to move up by pótfeljutás (#463):
+ * 1. Best `stay` pair (lowest `origPlace`, tie: lowest `origGroup`).
+ * 2. Else best `fromBelow` pair (`promoted` before `extra_promoted`, then lowest `origPlace`).
+ * 3. Else (only when no non-relegated pair remains) best `fromAbove` pair (lowest `origPlace`).
  */
-export function roundSwitchDraft<T extends SeedablePair>(input: RoundSwitchInput<T>): T[][] {
-  const continuing = recut(promoteAndRelegate(input.tables, input.fast), input.leaves);
-  const { groups, unplaced } = keepSpots(continuing, input.changes ?? []);
-  return placeNewPairs(groups, [...input.newPairs, ...unplaced]).map((g) => seedOrder(g));
+function pickForExtraPromotion<T>(group: readonly Entry<T>[]): number {
+  let best = -1;
+  const tier = (e: Entry<T>) => (e.role === "stay" ? 0 : e.role === "fromBelow" ? (e.reason === "promoted" ? 1 : 2) : e.role === "new" ? 3 : 4);
+  for (let i = 0; i < group.length; i++) {
+    if (best < 0) {
+      best = i;
+      continue;
+    }
+    const a = group[i]!;
+    const b = group[best]!;
+    const ta = tier(a);
+    const tb = tier(b);
+    if (
+      ta < tb ||
+      (ta === tb &&
+        (a.origPlace < b.origPlace ||
+          (a.origPlace === b.origPlace && (a.origGroup ?? Number.MAX_SAFE_INTEGER) < (b.origGroup ?? Number.MAX_SAFE_INTEGER))))
+    ) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * Picks the pair to shift down out of a group by standings priority (#463),
+ * protecting promoted 1st-place winners (`fromBelow`) until last:
+ * 1. `stay` — worst `origPlace` first.
+ * 2. `new` — last entered first.
+ * 3. `fromAbove` — worst `origPlace` first.
+ * 4. `fromBelow` — `extra_promoted` before `promoted`, then worst `origPlace` first.
+ */
+function pickForShiftDown<T>(group: readonly Entry<T>[], exclude?: Entry<T>): number {
+  let best = -1;
+  const tier = (e: Entry<T>) =>
+    e.role === "stay" ? 0 : e.role === "new" ? 1 : e.role === "fromAbove" ? 2 : e.reason === "extra_promoted" ? 3 : 4;
+  for (let i = 0; i < group.length; i++) {
+    const a = group[i]!;
+    if (a === exclude) continue;
+    if (best < 0) {
+      best = i;
+      continue;
+    }
+    const b = group[best]!;
+    const ta = tier(a);
+    const tb = tier(b);
+    if (
+      ta < tb ||
+      (ta === tb &&
+        (a.origPlace > b.origPlace ||
+          (a.origPlace === b.origPlace && (a.origGroup ?? -1) > (b.origGroup ?? -1))))
+    ) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * Picks the top-merit pair from `E + 1` to join the new middle group during a
+ * local `4 + 4 + 1 -> 3 + 3 + 3` split:
+ * 1. `fromAbove` (the pair relegated from `E`, keeping its `"relegated"` reason).
+ * 2. Else best `stay` (lowest `origPlace`).
+ * 3. Else best `fromBelow` (`promoted` before `extra_promoted`, lowest `origPlace`).
+ * 4. Else first `new`.
+ */
+function pickTopFromLower<T>(group: readonly Entry<T>[]): number {
+  let best = -1;
+  const tier = (e: Entry<T>) => (e.role === "fromAbove" ? 0 : e.role === "stay" ? 1 : e.role === "fromBelow" ? (e.reason === "promoted" ? 2 : 3) : 4);
+  for (let i = 0; i < group.length; i++) {
+    if (best < 0) {
+      best = i;
+      continue;
+    }
+    const a = group[i]!;
+    const b = group[best]!;
+    const ta = tier(a);
+    const tb = tier(b);
+    if (
+      ta < tb ||
+      (ta === tb &&
+        (a.origPlace < b.origPlace ||
+          (a.origPlace === b.origPlace && (a.origGroup ?? Number.MAX_SAFE_INTEGER) < (b.origGroup ?? Number.MAX_SAFE_INTEGER))))
+    ) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * Whether an open-seat group of 3 at a division bottom should absorb one pair
+ * from a batch of `batchLen` new pairs targeting that division (so 1, 2, or 4
+ * new pairs fill it cleanly; 3, 6, ... form dedicated new groups below with
+ * zero displacement).
+ */
+function shouldFillThree(batchLen: number): boolean {
+  return batchLen === 1 || batchLen === 2 || groupSizes(batchLen - 1) !== null;
+}
+
+/**
+ * The next phase's draft groups (#463, spec 10):
+ * A. 1-up/1-down (or fast switch if `input.fast`) on final tables.
+ * B. Remove leavers and apply `keepSpots` for permanent partner changes.
+ * C. Fill holes top-down by pótfeljutás (or a matching division-bottom new pair).
+ * D. Place remaining new pairs at their rating-band division bottom (`< 1150`
+ *    rookie, `< 1350` rez, `>= 1350` bronz) using flexible 3-pair groups.
+ * E. Order each group by origin/merit (`fromAbove` -> `stay` by place ->
+ *    `fromBelow` promoted then extra-promoted -> `new` in entry order), with
+ *    zero Elo reshuffling of continuing pairs.
+ */
+export function roundSwitchDraft<T extends SeedablePair>(input: RoundSwitchInput<T>): RoundSwitchDraft<T> {
+  const { tables, fast, leaves, newPairs, changes = [] } = input;
+  const last = tables.length - 1;
+  const up = tables.map((t, i) => (i === 0 ? 0 : Math.min(borderSwaps(tables[i - 1]!.length, t.length, fast), t.length)));
+  const down = tables.map((t, i) => (i === last ? 0 : Math.min(borderSwaps(t.length, tables[i + 1]!.length, fast), t.length - up[i]!)));
+
+  // Step A — 1-up / 1-down (or fast switch if `fast`)
+  let groups: Entry<T>[][] = tables.map((t, i) => {
+    const entries: Entry<T>[] = [];
+    if (i > 0) {
+      const above = tables[i - 1]!;
+      for (let idx = above.length - down[i - 1]!; idx < above.length; idx++) {
+        entries.push({ pair: above[idx]!, role: "fromAbove", origGroup: i - 1, origPlace: idx, reason: "relegated" });
+      }
+    }
+    for (let idx = up[i]!; idx < t.length - down[i]!; idx++) {
+      entries.push({ pair: t[idx]!, role: "stay", origGroup: i, origPlace: idx, reason: "stayed" });
+    }
+    if (i < last) {
+      const below = tables[i + 1]!;
+      for (let idx = 0; idx < up[i + 1]!; idx++) {
+        entries.push({ pair: below[idx]!, role: "fromBelow", origGroup: i + 1, origPlace: idx, reason: "promoted" });
+      }
+    }
+    return entries;
+  });
+
+  // Track each ending group's pre-leaver size (capped at 4) so pre-existing
+  // flexible 3-pair groups stay 3 unless a leaver creates a hole or pairs below
+  // would otherwise be stranded with < 3 pairs.
+  const targetSizes = tables.map((t) => Math.min(FULL_GROUP, t.length));
+
+  // Step B — Remove leavers & apply keepSpots for permanent partner changes
+  groups = groups.map((g) => g.filter((e) => !leaves(e.pair)));
+  const changeByOld = new Map(changes.map((c) => [c.old, c.pair]));
+  const kept = new Set<T>();
+  for (const g of groups) {
+    for (const e of g) {
+      const nextPair = changeByOld.get(e.pair);
+      if (nextPair !== undefined) {
+        kept.add(e.pair);
+        e.pair = nextPair;
+      }
+    }
+  }
+  const unplaced = changes.filter((c) => !kept.has(c.old)).map((c) => c.pair);
+  const allNew = [...newPairs, ...unplaced];
+  const newByDiv: Record<Division, Entry<T>[]> = { bronz: [], rez: [], rookie: [] };
+  allNew.forEach((pair, entryIdx) => {
+    newByDiv[targetDivision(pair.averageElo)].push({ pair, role: "new", origGroup: null, origPlace: entryIdx, reason: "new" });
+  });
+
+  // Step C — Fill holes top-down via pótfeljutás and division-bottom new pairs
+  const initialCount = groups.length;
+  if (initialCount > 0) {
+    const matchingDivisions = (groupIdx: number): Division[] =>
+      DIVISIONS.filter((d) => divisionBottom(d, initialCount) === groupIdx);
+
+    const remainingNewAtOrBelow = (groupIdx: number): number =>
+      DIVISIONS.reduce((sum, d) => sum + (divisionBottom(d, initialCount) >= groupIdx ? newByDiv[d].length : 0), 0);
+
+    const extraFromAbove = (groupIdx: number): number =>
+      DIVISIONS.reduce((count, d) => {
+        const E = divisionBottom(d, initialCount);
+        if (E >= groupIdx || newByDiv[d].length !== 1) return count;
+        for (let k = E; k < groupIdx; k++) {
+          if (groups[k]!.length < FULL_GROUP) return count;
+        }
+        return count + 1;
+      }, 0);
+
+    for (let i = 0; i < initialCount; i++) {
+      // Absorb matching division-bottom new pairs into open seats first.
+      while (groups[i]!.length < FULL_GROUP) {
+        const div = matchingDivisions(i).find((d) => {
+          const len = newByDiv[d].length;
+          return len > 0 && (groups[i]!.length < 3 || shouldFillThree(len));
+        });
+        if (!div) break;
+        groups[i]!.push(newByDiv[div].shift()!);
+      }
+
+      const incoming = extraFromAbove(i);
+      const rem = groups.slice(i).reduce((n, g) => n + g.length, 0) + remainingNewAtOrBelow(i) + incoming;
+      if (rem === 0) continue;
+
+      const cap = Math.max(targetSizes[i] ?? FULL_GROUP, groups[i]!.length);
+      const desired = Math.min(cap, switchSizes(rem)[0] ?? FULL_GROUP);
+      while (groups[i]!.length + incoming < desired) {
+        let donor = -1;
+        for (let j = i + 1; j < initialCount; j++) {
+          if (groups[j]!.length > 0) {
+            donor = j;
+            break;
+          }
+        }
+        if (donor < 0) break;
+        const idx = pickForExtraPromotion(groups[donor]!);
+        const moved = groups[donor]!.splice(idx, 1)[0]!;
+        moved.role = "fromBelow";
+        moved.reason = "extra_promoted";
+        groups[i]!.push(moved);
+      }
+    }
+
+    groups = groups.filter((g) => g.length > 0);
+
+    // Tail repair when leavers left the bottom group with < 3 pairs and the
+    // continuing total admits valid 3/4 groups (e.g. 4+2 -> 3+3, 4+3+2 -> 3+3+3,
+    // 3+3+2 -> 4+4).
+    const continuingTotal = groups.reduce((n, g) => n + g.length, 0);
+    if (groups.length >= 2 && groups[groups.length - 1]!.length < 3 && groupSizes(continuingTotal) !== null) {
+      while (groups.length >= 2 && groups[groups.length - 1]!.length < 3) {
+        const lastIdx = groups.length - 1;
+        let fullIdx = -1;
+        for (let j = lastIdx - 1; j >= 0; j--) {
+          if (groups[j]!.length >= FULL_GROUP) {
+            fullIdx = j;
+            break;
+          }
+        }
+        if (fullIdx >= 0) {
+          for (let j = fullIdx; j < lastIdx; j++) {
+            const moved = groups[j]!.splice(pickForShiftDown(groups[j]!), 1)[0]!;
+            moved.role = "fromAbove";
+            moved.reason = "relegated";
+            groups[j + 1]!.push(moved);
+          }
+        } else {
+          let targetIdx = -1;
+          for (let j = lastIdx - 1; j >= 0; j--) {
+            if (groups[j]!.length < FULL_GROUP) {
+              targetIdx = j;
+              break;
+            }
+          }
+          if (targetIdx < 0) break;
+          const moved = groups[lastIdx]!.splice(pickForExtraPromotion(groups[lastIdx]!), 1)[0]!;
+          moved.role = "fromBelow";
+          moved.reason = "extra_promoted";
+          groups[targetIdx]!.push(moved);
+          if (groups[lastIdx]!.length === 0) groups.pop();
+        }
+      }
+    }
+  }
+
+  // Step D — Place remaining new pairs at division bottoms with flexible 3-pair groups
+  if (groups.length === 0) {
+    const combined = [...newByDiv.bronz, ...newByDiv.rez, ...newByDiv.rookie];
+    if (combined.length > 0) groups = cut(combined, switchSizes(combined.length));
+  } else {
+    for (const div of DIVISIONS) {
+      const batch = newByDiv[div];
+      if (batch.length === 0) continue;
+
+      const E = divisionBottom(div, groups.length);
+      if (groups[E]!.length < FULL_GROUP) {
+        if (groups[E]!.length < 3) {
+          while (batch.length > 0 && groups[E]!.length < FULL_GROUP) {
+            groups[E]!.push(batch.shift()!);
+          }
+        } else if (shouldFillThree(batch.length)) {
+          groups[E]!.push(batch.shift()!);
+        }
+        if (batch.length === 0) continue;
+      }
+
+      const k = batch.length;
+      const directSizes = groupSizes(k);
+      if (directSizes !== null) {
+        // 3, 4, 6, 7, ... new pairs form dedicated group(s) right below E.
+        groups.splice(E + 1, 0, ...cut(batch, directSizes));
+      } else if (k === 2 || k === 5) {
+        // Split only E into 3 + 3 (or 3 + 3 + 3).
+        const picked = groups[E]!.splice(pickForShiftDown(groups[E]!), 1)[0]!;
+        picked.role = "fromAbove";
+        picked.reason = "shifted_for_new_pair";
+        const added: Entry<T>[][] =
+          k === 2 ? [[picked, batch[0]!, batch[1]!]] : [[picked, batch[0]!, batch[1]!], [batch[2]!, batch[3]!, batch[4]!]];
+        groups.splice(E + 1, 0, ...added);
+      } else {
+        // k === 1
+        const np = batch[0]!;
+        const spot = groups.findIndex((g, idx) => idx >= E && g.length < FULL_GROUP);
+        if (spot === E) {
+          groups[E]!.push(np);
+        } else if (spot > E) {
+          groups[E]!.push(np);
+          for (let j = E; j < spot; j++) {
+            const shifted = groups[j]!.splice(pickForShiftDown(groups[j]!, j === E ? np : undefined), 1)[0]!;
+            shifted.role = "fromAbove";
+            shifted.reason = "shifted_for_new_pair";
+            groups[j + 1]!.push(shifted);
+          }
+        } else if (E + 1 < groups.length) {
+          // Local split: E (4) + (E+1) (4) + np (1) -> 3 + 3 + 3
+          const pE = groups[E]!.splice(pickForShiftDown(groups[E]!), 1)[0]!;
+          pE.role = "fromAbove";
+          pE.reason = "shifted_for_new_pair";
+          const pNext = groups[E + 1]!.splice(pickTopFromLower(groups[E + 1]!), 1)[0]!;
+          if (pNext.role !== "fromAbove") {
+            pNext.role = "fromBelow";
+            pNext.reason = "extra_promoted";
+          }
+          groups.splice(E + 1, 0, [pE, pNext, np]);
+        } else if (E - 1 >= 0) {
+          if (groups[E - 1]!.length >= FULL_GROUP) {
+            // Local split at the bottom: (E-1) (4) + E (4) + np (1) -> 3 + 3 + 3
+            const pPrev = groups[E - 1]!.splice(pickForShiftDown(groups[E - 1]!), 1)[0]!;
+            pPrev.role = "fromAbove";
+            pPrev.reason = "shifted_for_new_pair";
+            const pE1 = groups[E]!.splice(pickForShiftDown(groups[E]!), 1)[0]!;
+            pE1.role = "fromAbove";
+            pE1.reason = "shifted_for_new_pair";
+            const pE2 = groups[E]!.splice(pickForShiftDown(groups[E]!), 1)[0]!;
+            pE2.role = "fromAbove";
+            pE2.reason = "shifted_for_new_pair";
+            groups[E]!.push(pPrev);
+            groups.splice(E + 1, 0, [pE1, pE2, np]);
+          } else {
+            // E-1 has an open seat (e.g. [3, 4] + 1 -> [4, 4]): extra-promote 1 from E into E-1 and place np in E.
+            const movedUp = groups[E]!.splice(pickForExtraPromotion(groups[E]!), 1)[0]!;
+            movedUp.role = "fromBelow";
+            movedUp.reason = "extra_promoted";
+            groups[E - 1]!.push(movedUp);
+            groups[E]!.push(np);
+          }
+        } else {
+          // Single 4-pair group + 1 new pair (5 pairs total, flagged for organizer).
+          groups[0]!.push(np);
+        }
+      }
+    }
+  }
+
+  // Step E — Merit/origin order inside every group (never Elo-sorted)
+  const reasons = new Map<T, MoveReason>();
+  const out = groups.map((g) => {
+    const sorted = [...g].sort((a, b) => {
+      const r = ROLE_ORDER[a.role] - ROLE_ORDER[b.role];
+      if (r !== 0) return r;
+      if (a.role === "fromBelow") {
+        const promo = (a.reason === "promoted" ? 0 : 1) - (b.reason === "promoted" ? 0 : 1);
+        if (promo !== 0) return promo;
+      }
+      const og = (a.origGroup ?? Number.MAX_SAFE_INTEGER) - (b.origGroup ?? Number.MAX_SAFE_INTEGER);
+      if (og !== 0) return og;
+      return a.origPlace - b.origPlace;
+    });
+    for (const e of sorted) reasons.set(e.pair, e.reason);
+    return sorted.map((e) => e.pair);
+  });
+
+  return { groups: out, reasons };
 }

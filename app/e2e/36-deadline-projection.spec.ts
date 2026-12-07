@@ -50,13 +50,24 @@ test("40. the deadline projection on Meccsek and the next round's preview on Cso
   await expect(rows).toHaveCount(total);
   await expect(main).not.toContainText("@example.test");
 
-  // Csoportok: round 1 is running, so the next round's preview is below its groups.
-  const groups = `${await seasonPath(page)}/groups`;
+  // Csoportok: round 1 is running, so the CTA links to round 2's Körváltás page.
+  const switchSeason = await seasonPath(page);
+  const groups = `${switchSeason}/groups`;
+  const switchPath = `${switchSeason}/rounds/2/switch`;
   await visit(page, groups);
+  const openSwitch = content(page).getByRole("link", { name: "Körváltás megnyitása" });
+  await expect(openSwitch).toBeVisible();
+  await expect(openSwitch).toHaveAttribute("href", switchPath);
+  await openSwitch.click();
+  await expect(page).toHaveURL(new RegExp(`${switchPath}$`));
+  await expect(content(page).getByRole("heading", { name: "Körváltás – 2. kör", level: 1 })).toBeVisible();
+  const summary = content(page).locator('[aria-label="Körváltás összesítő"]');
+  await expect(summary).toContainText("1 fel / 1 le");
+  await expect(summary).toContainText(/\d+ meccs még nem dőlt el|Minden meccs eldőlt\./);
   const preview = content(page).getByRole("region", { name: "Előzetes beosztás: ha most érne véget a kör" });
   await expect(preview).toBeVisible();
   await expect(preview).toContainText("A 2. kör csoportjai, ha az 1. kör most érne véget");
-  await expect(preview).toContainText(/\d+ meccs még nem dőlt el|Minden meccs eldőlt\./);
+  await expect(preview.getByText(/divízió/).first()).toBeVisible();
   await expect(preview.getByText(/^\d\. csoport$/).first()).toBeVisible();
   await expect(preview.getByText(/\d\. csoport, \d\. hely/).first()).toBeVisible();
   // Read only: no moves, no publish.
@@ -72,5 +83,6 @@ test("40. the deadline projection on Meccsek and the next round's preview on Cso
   expect((await player.page.goto(LIST))?.status()).toBe(403);
   expect((await player.page.goto(`${LIST}?deadline=walkover`))?.status()).toBe(403);
   expect((await player.page.goto(groups))?.status()).toBe(403);
+  expect((await player.page.goto(switchPath))?.status()).toBe(403);
   await player.context.close();
 });

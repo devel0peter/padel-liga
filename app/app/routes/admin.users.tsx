@@ -2,6 +2,7 @@ import { Form, Link, useFetcher, useSearchParams } from "react-router";
 
 import type { Route } from "./+types/admin.users";
 import { AppPage } from "~/components/app-page";
+import { CARD_CELL, CARD_ROW, CardLabel } from "~/components/card-table";
 import { PersonLink } from "~/components/person-link";
 import { PhoneLink } from "~/components/phone-link";
 import { StatusChips } from "~/components/status-chips";
@@ -36,6 +37,7 @@ import {
   USER_FILTERS,
   type FilterKey,
 } from "~/lib/users-filter";
+import { cn } from "~/lib/utils";
 
 // Every account (Admin only); a name opens the player's profile (#301).
 // Roles are shown, not edited: Szervezők are
@@ -198,17 +200,14 @@ export default function AdminUsers({ loaderData }: Route.ComponentProps) {
         </p>
       ) : (
         <div className="rounded-lg border">
-          <Table>
-            <TableHeader>
+          <Table aria-label="Felhasználók listája" className="max-sm:block">
+            <TableHeader className="max-sm:hidden">
               <TableRow>
                 <TableHead>Név</TableHead>
-                <TableHead className="hidden sm:table-cell">E-mail</TableHead>
-                <TableHead className="hidden sm:table-cell">Telefon</TableHead>
-                <TableHead className="hidden sm:table-cell">Szerep</TableHead>
+                <TableHead>Szerep</TableHead>
                 <TableHead>Állapot</TableHead>
-                <TableHead className="hidden sm:table-cell">Belépés</TableHead>
-                {lastLogin && <TableHead className="hidden sm:table-cell">Utolsó belépés</TableHead>}
-                <TableHead className="hidden sm:table-cell">Regisztrált</TableHead>
+                {lastLogin && <TableHead>Utolsó belépés</TableHead>}
+                <TableHead>Regisztrált</TableHead>
                 {canDelete && (
                   <TableHead>
                     <span className="sr-only">Műveletek</span>
@@ -216,38 +215,38 @@ export default function AdminUsers({ loaderData }: Route.ComponentProps) {
                 )}
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="max-sm:block">
               {users.map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell className="font-medium whitespace-normal">
+                <TableRow key={u.id} className={CARD_ROW}>
+                  <TableCell className={cn("font-medium whitespace-normal", CARD_CELL)}>
                     <PersonLink id={u.id} name={u.name || "Névtelen"} />
-                    {/* The columns that don't fit a phone fold under the name (#146). */}
-                    <div className="grid gap-0.5 text-sm font-normal break-all text-muted-foreground sm:hidden">
+                    <div className="grid gap-0.5 text-sm font-normal break-all text-muted-foreground">
                       <span>{u.email}</span>
-                      <PhoneLink phone={u.phone} />
-                      <span>{u.role}</span>
+                      {u.phone && <PhoneLink phone={u.phone} />}
                     </div>
                   </TableCell>
-                  <TableCell className="hidden sm:table-cell">{u.email}</TableCell>
-                  <TableCell className="hidden sm:table-cell">
-                    {u.phone ? <PhoneLink phone={u.phone} /> : <span className="text-muted-foreground">–</span>}
-                  </TableCell>
-                  <TableCell className="hidden sm:table-cell">
+                  <TableCell className={cn("whitespace-normal", CARD_CELL)}>
+                    <CardLabel>Szerep</CardLabel>
                     <Badge variant={u.role === "Játékos" ? "outline" : "secondary"}>{u.role}</Badge>
-                    {u.leagues.length > 0 && <span className="ml-2 text-sm text-muted-foreground">{u.leagues.join(", ")}</span>}
+                    {u.leagues.length > 0 && <div className="mt-1 text-xs text-muted-foreground">{u.leagues.join(", ")}</div>}
                   </TableCell>
-                  <TableCell className="min-w-48 whitespace-normal">
+                  <TableCell className={cn("whitespace-normal", CARD_CELL)}>
+                    <CardLabel>Állapot</CardLabel>
                     <StatusChips chips={u.status} />
                   </TableCell>
-                  <TableCell className="hidden sm:table-cell">{u.google ? "Google, kód" : "Kód"}</TableCell>
                   {lastLogin && (
-                    <TableCell className="hidden text-sm whitespace-nowrap sm:table-cell">
+                    <TableCell className={cn("text-sm whitespace-nowrap", CARD_CELL)}>
+                      <CardLabel>Utolsó belépés</CardLabel>
                       {u.lastLoginAt ? formatDateTime(new Date(u.lastLoginAt)) : <span className="text-muted-foreground">–</span>}
                     </TableCell>
                   )}
-                  <TableCell className="hidden text-sm whitespace-nowrap sm:table-cell">{formatDateTime(new Date(u.createdAt))}</TableCell>
+                  <TableCell className={cn("text-sm whitespace-nowrap", CARD_CELL)}>
+                    <CardLabel>Regisztrált</CardLabel>
+                    <span>{formatDateTime(new Date(u.createdAt))}</span>
+                    <div className="text-xs text-muted-foreground">{u.google ? "Google, kód" : "Kód"}</div>
+                  </TableCell>
                   {canDelete && (
-                    <TableCell className="text-right">
+                    <TableCell className={cn("text-right max-sm:text-left", CARD_CELL)}>
                       <DeleteDialog user={u} />
                     </TableCell>
                   )}

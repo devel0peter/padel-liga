@@ -20,7 +20,7 @@ import type { Recipient } from "./audience";
 import { BULK_KINDS, effectiveDailyLimit, SEND_NOW_MAX, sendBudget, type MessageKind } from "./budget";
 import { hideAddresses } from "./outbox-view";
 import { MAX_BATCH, relayConfigured, sendEmails, type SendResult } from "./send.server";
-import { SITE_URL } from "~/lib/site";
+import { SITE_NAME, SITE_URL } from "~/lib/site";
 import { CODE_TTL_MS } from "~/lib/auth/rules";
 import { isAnonymizedEmail } from "~/lib/account-deletion";
 import { logError, logInfo, logWarn } from "~/lib/log";
@@ -314,6 +314,25 @@ export async function queueRoundExtended(
   sendAfterResponse(await enqueue(queued));
 }
 
+// Immediate result reminders triggered manually by an organizer (#459), using
+// the same email template and Auto-Submitted + List-Unsubscribe headers as the
+// morning cron (#462) and respecting opt-outs, suppressions, and deleted users.
+export async function queueMatchResultReminders(
+  messages: { toEmail: string; input: Parameters<typeof matchResultReminder>[0] }[],
+): Promise<number> {
+  if (messages.length === 0) return 0;
+  const suppressed = await suppressedSet();
+  const eligible = messages.filter((m) => toSomeone(m) && !suppressed.has(m.toEmail.toLowerCase()));
+  if (eligible.length === 0) return 0;
+  const secret = emailSecret();
+  const queued = await Promise.all(
+    eligible.map((m) => buildReminderMessage({ kind: "match_result_reminder", toEmail: m.toEmail, input: m.input }, secret)),
+  );
+  const ids = await enqueue(queued);
+  sendAfterResponse(ids);
+  return ids.length;
+}
+
 // The cron's match emails (#31): the daily digest and "holnap meccs", as
 // personal (transactional) mail within the daily limit. Unsubscribed or
 // bounced addresses, and players who switched email off (#115), get nothing;
@@ -328,11 +347,17 @@ export type ReminderEmail =
   | { kind: "strike_warning"; toEmail: string; input: Parameters<typeof strikeWarning>[0] };
 
 const NEEDS_UNSUBSCRIBE = new Set<ReminderEmail["kind"]>(["match_result_reminder", "match_result_nudge_sun", "match_result_nudge_mon"]);
+const IMPERSONAL_SENDER_KINDS = new Set<string>(["match_result_reminder"]);
 
 async function buildReminderMessage(m: ReminderEmail, secret: string): Promise<NewMessage> {
   if (m.kind === "match_result_reminder") {
     const url = unsubscribeUrl(SITE_URL, await unsubscribeToken(m.toEmail, secret));
-    return { kind: m.kind, toEmail: m.toEmail, headers: unsubscribeHeaders(url), ...matchResultReminder(m.input, url) };
+    return {
+      kind: m.kind,
+      toEmail: m.toEmail,
+      headers: { ...unsubscribeHeaders(url), "Auto-Submitted": "auto-generated" },
+      ...matchResultReminder(m.input, url),
+    };
   }
   if (m.kind === "match_result_nudge_sun" || m.kind === "match_result_nudge_mon") {
     const url = unsubscribeUrl(SITE_URL, await unsubscribeToken(m.toEmail, secret));
@@ -552,14 +577,15 @@ async function sendClaimed(rows: Claimed[]): Promise<{ sent: number; stop: boole
   const results: SendResult[] = await sendEmails(
     rows.map((r) => {
       const contact = r.leagueId != null ? contacts.get(r.leagueId) : undefined;
+      const impersonal = IMPERSONAL_SENDER_KINDS.has(r.kind);
       return {
         to: r.toEmail,
         subject: r.subject,
         html: r.html ?? "",
         text: r.text ?? "",
         headers: r.headers ? (JSON.parse(r.headers) as Record<string, string>) : undefined,
-        fromName: contact?.name || undefined,
-        replyTo: contact?.email || undefined,
+        fromName: impersonal ? SITE_NAME : contact?.name || undefined,
+        replyTo: impersonal ? undefined : contact?.email || undefined,
       };
     }),
   );

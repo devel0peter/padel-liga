@@ -1,26 +1,30 @@
-import { resolutionCutoff } from "@padel-liga/rules";
-import { and, eq, gt, gte, inArray, isNull } from "drizzle-orm";
+import { resolutionCutoff, resolutionDue, schedulingState } from "@padel-liga/rules";
+import { and, eq, gt, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import { db } from "~/db/client.server";
-import { jobRuns, matches, matchReminders, notifications, users } from "~/db/schema";
+import { groups, jobRuns, matches, matchReminders, noShowReports, notifications, seasonPhases, users } from "~/db/schema";
 import { isAnonymizedEmail } from "~/lib/account-deletion";
-import { reminderEmailInserts, type ReminderEmail } from "~/lib/email/outbox.server";
-import { runningMatches, type RunningMatch } from "~/lib/matches.server";
+import { auditEntry } from "~/lib/audit.server";
+import { queueMatchResultReminders, reminderEmailInserts, type ReminderEmail } from "~/lib/email/outbox.server";
+import { eventsOf, groupMembers, runningMatches, toSchedulingEvent, type PairPlayers, type RunningMatch, type StoredEvent } from "~/lib/matches.server";
 import { logWarn } from "~/lib/log";
 import { DIGEST_KINDS, type Message, type StoredKind } from "~/lib/notifications";
-import { queuedNotifications } from "~/lib/notifications.server";
+import { notifyPlayers, queuedNotifications } from "~/lib/notifications.server";
 import { RunBudget, type Usage } from "~/lib/run-usage";
 
 import { venueLine } from "./matches";
 import {
   DIGEST_REMINDERS,
   DIGEST_WINDOW_MS,
+  MANUAL_RESULT_REMINDER_COOLDOWN_MS,
   digestItems,
   dueReminders,
   isMorningRun,
   isResultNudgeRun,
   isTomorrowRun,
+  manualResultReminderEligible,
+  manualResultReminderInCooldown,
   MATCH_REMINDER_EMAILS,
   morningKey,
   reminderMessage,
@@ -204,15 +208,27 @@ export async function queueResultReminders(now: Date, running: RunningMatch[], b
   if (!fits(budget, 1)) return { sent: 0, left: due.length };
   const claimed = await claimedOf(["match_result_reminder"], now);
   const work = due.flatMap((m): Work[] => {
+    if (m.state.status !== "scheduled") return [];
+    const slot = m.state.slot;
     const claim: Claim = { matchId: m.id, kind: "match_result_reminder", slot: 0 };
     if (claimed.has(key(claim))) return [];
     const message = resultReminderMessage({ matchId: m.id });
     const people = activePlayers(m);
-    const emails: ReminderEmail[] = people.map((p) => ({
-      kind: "match_result_reminder",
-      toEmail: p.email,
-      input: { to: p.firstName || p.name, matchId: m.id },
-    }));
+    const emails: ReminderEmail[] = [];
+    for (const [ours, theirs] of [
+      [m.pairs.a, m.pairs.b],
+      [m.pairs.b, m.pairs.a],
+    ] as const) {
+      const opponents = theirs.map((t) => t.name).join(" és ");
+      for (const p of ours) {
+        if (isAnonymizedEmail(p.email)) continue;
+        emails.push({
+          kind: "match_result_reminder",
+          toEmail: p.email,
+          input: { to: p.firstName || p.name, opponents, slot, matchId: m.id },
+        });
+      }
+    }
     return [
       {
         claims: [claim],
@@ -420,3 +436,258 @@ export async function runMatchReminders(
   const parts = [done.join(", "), left.length ? `left for the next run (run limits): ${left.join(", ")}` : ""].filter(Boolean);
   return parts.length ? parts.join("; ") : null;
 }
+
+// --- Manual result reminder on the organizer round page (#459) ---------------
+
+export type ManualMatchReminderInfo = {
+  eligible: boolean;
+  inCooldown: boolean;
+  openNoShow: boolean;
+  lastSentAt: Date | null;
+  recipientCount: number;
+};
+
+export type RoundManualResultReminderState = {
+  beforeResolution: boolean;
+  eligibleMatchIds: number[];
+  recipientCount: number;
+  lastSentAt: Date | null;
+  byMatch: Record<number, ManualMatchReminderInfo>;
+};
+
+type PhaseMatchState = {
+  id: number;
+  slot: Date | null;
+  eligible: boolean;
+  inCooldown: boolean;
+  openNoShow: boolean;
+  lastSentAt: Date | null;
+  hasSlotZero: boolean;
+  pairs: { a: PairPlayers["players"]; b: PairPlayers["players"] };
+  activePlayers: PairPlayers["players"][number][];
+};
+
+function chunkIds(list: readonly number[]): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i < list.length; i += ID_CHUNK) out.push(list.slice(i, i + ID_CHUNK));
+  return out;
+}
+
+async function phaseScheduledMatches(seasonId: number, phaseNumber: number, now: Date) {
+  const [phaseRow] = await db
+    .select({ deadline: seasonPhases.deadline })
+    .from(seasonPhases)
+    .where(and(eq(seasonPhases.seasonId, seasonId), eq(seasonPhases.number, phaseNumber)))
+    .limit(1);
+  const rows = await db
+    .select({ match: matches })
+    .from(matches)
+    .innerJoin(groups, eq(groups.id, matches.groupId))
+    .where(and(eq(groups.seasonId, seasonId), eq(groups.phase, phaseNumber), isNotNull(groups.publishedAt)));
+  const deadline = phaseRow?.deadline ?? rows[0]?.match.deadline ?? null;
+  const beforeResolution = deadline !== null && now.getTime() < resolutionDue(deadline).getTime();
+  if (rows.length === 0) return { deadline, beforeResolution, items: [] as PhaseMatchState[] };
+
+  const groupIds = [...new Set(rows.map((r) => r.match.groupId))];
+  const matchIds = rows.map((r) => r.match.id);
+  const members = new Map<number, PairPlayers[]>();
+  for (const part of chunkIds(groupIds)) {
+    for (const [gid, list] of await groupMembers(part)) members.set(gid, list);
+  }
+  const events = new Map<number, StoredEvent[]>();
+  const openNoShows = new Set<number>();
+  const reminderRows = new Map<number, { slot: number; sentAt: Date }[]>();
+  for (const part of chunkIds(matchIds)) {
+    const [evMap, noShowRows, remRows] = await Promise.all([
+      eventsOf(part),
+      db
+        .selectDistinct({ matchId: noShowReports.matchId })
+        .from(noShowReports)
+        .where(and(inArray(noShowReports.matchId, part), eq(noShowReports.status, "open"))),
+      db
+        .select({ matchId: matchReminders.matchId, slot: matchReminders.slot, sentAt: matchReminders.sentAt })
+        .from(matchReminders)
+        .where(and(inArray(matchReminders.matchId, part), eq(matchReminders.kind, "match_result_reminder"))),
+    ]);
+    for (const [id, list] of evMap) events.set(id, list);
+    for (const r of noShowRows) openNoShows.add(r.matchId);
+    for (const r of remRows) {
+      const list = reminderRows.get(r.matchId) ?? reminderRows.set(r.matchId, []).get(r.matchId)!;
+      list.push({ slot: r.slot, sentAt: r.sentAt });
+    }
+  }
+
+  const items: PhaseMatchState[] = [];
+  for (const { match: m } of rows) {
+    const pairsOf = members.get(m.groupId) ?? [];
+    const a = pairsOf.find((p) => p.pairId === m.pairA);
+    const b = pairsOf.find((p) => p.pairId === m.pairB);
+    if (!a || !b) continue;
+    const withdrawn = a.withdrawn || b.withdrawn;
+    const state = schedulingState((events.get(m.id) ?? []).map((e) => toSchedulingEvent(e, m.pairA)), now);
+    const openNoShow = openNoShows.has(m.id);
+    const active = [...a.players, ...b.players].filter((p) => !isAnonymizedEmail(p.email));
+    const rems = reminderRows.get(m.id) ?? [];
+    const lastSentAt =
+      rems.length > 0 ? new Date(Math.max(...rems.map((r) => r.sentAt.getTime()))) : null;
+    const hasSlotZero = rems.some((r) => r.slot === 0);
+    const inCooldown = manualResultReminderInCooldown(lastSentAt, now);
+    const eligible =
+      active.length > 0 &&
+      manualResultReminderEligible(
+        { status: m.status, state, deadline: deadline ?? m.deadline, withdrawn, openNoShow },
+        now,
+      );
+    items.push({
+      id: m.id,
+      slot: state.status === "scheduled" ? state.slot : null,
+      eligible,
+      inCooldown,
+      openNoShow,
+      lastSentAt,
+      hasSlotZero,
+      pairs: { a: a.players, b: b.players },
+      activePlayers: active,
+    });
+  }
+  return { deadline, beforeResolution, items };
+}
+
+export async function roundManualResultReminderState(
+  seasonId: number,
+  phaseNumber: number,
+  now = new Date(),
+): Promise<RoundManualResultReminderState> {
+  const { beforeResolution, items } = await phaseScheduledMatches(seasonId, phaseNumber, now);
+  const byMatch: Record<number, ManualMatchReminderInfo> = {};
+  const eligibleMatchIds: number[] = [];
+  const recipientIds = new Set<string>();
+  let latestSentMs = 0;
+
+  for (const m of items) {
+    byMatch[m.id] = {
+      eligible: m.eligible,
+      inCooldown: m.inCooldown,
+      openNoShow: m.openNoShow,
+      lastSentAt: m.lastSentAt,
+      recipientCount: m.activePlayers.length,
+    };
+    if (m.eligible && !m.inCooldown) {
+      eligibleMatchIds.push(m.id);
+      for (const p of m.activePlayers) recipientIds.add(p.id);
+    }
+    if (m.lastSentAt && (m.eligible || m.inCooldown || m.openNoShow) && m.lastSentAt.getTime() > latestSentMs) {
+      latestSentMs = m.lastSentAt.getTime();
+    }
+  }
+
+  return {
+    beforeResolution,
+    eligibleMatchIds,
+    recipientCount: recipientIds.size,
+    lastSentAt: latestSentMs > 0 ? new Date(latestSentMs) : null,
+    byMatch,
+  };
+}
+
+export async function sendManualResultReminders(input: {
+  actorId: string;
+  leagueId: number;
+  seasonId: number;
+  phaseNumber: number;
+  matchId?: number;
+  now?: Date;
+}): Promise<{ ok: true; matches: number; recipients: number; notice: string } | { ok: false; error: string }> {
+  const now = input.now ?? new Date();
+  const { beforeResolution, items } = await phaseScheduledMatches(input.seasonId, input.phaseNumber, now);
+  if (!beforeResolution) {
+    return { ok: false, error: "A kör határideje után már nem küldhető eredmény-emlékeztető." };
+  }
+  if (input.matchId !== undefined) {
+    const target = items.find((m) => m.id === input.matchId);
+    if (!target) return { ok: false, error: "Nem található ilyen meccs ebben a körben." };
+    if (target.openNoShow) return { ok: false, error: "Ehhez a meccshez nyitott „Nem jöttek el” jelentés tartozik." };
+    if (!target.eligible) return { ok: false, error: "Ehhez a meccshez most nem küldhető eredmény-emlékeztető." };
+    if (target.inCooldown) return { ok: false, error: "Az elmúlt 6 órában már küldtél eredmény-emlékeztetőt ehhez a meccshez." };
+  }
+
+  const candidates = items.filter((m) => m.eligible && (input.matchId === undefined || m.id === input.matchId));
+  if (candidates.length === 0) {
+    return { ok: false, error: "Nincs olyan meccs, amihez most eredmény-emlékeztetőt lehetne küldeni." };
+  }
+  const toSend = candidates.filter((m) => !m.inCooldown);
+  if (toSend.length === 0) {
+    return { ok: false, error: "Az elmúlt 6 órában már küldtél eredmény-emlékeztetőt ezekhez a meccsekhez." };
+  }
+
+  const recipients = new Set<string>();
+  const claims: Claim[] = [];
+  const cooldownSlot = Math.max(1, Math.floor(now.getTime() / MANUAL_RESULT_REMINDER_COOLDOWN_MS));
+  const notificationMessages: { userId: string; message: Message }[] = [];
+  const emailMessages: { toEmail: string; input: { to: string; opponents: string; slot: Date; matchId: number } }[] = [];
+
+  for (const m of toSend) {
+    if (!m.slot) continue;
+    claims.push({
+      matchId: m.id,
+      kind: "match_result_reminder",
+      slot: m.hasSlotZero ? cooldownSlot : 0,
+    });
+    const msg = resultReminderMessage({ matchId: m.id });
+    for (const p of m.activePlayers) {
+      recipients.add(p.id);
+      notificationMessages.push({ userId: p.id, message: msg });
+    }
+    for (const [ours, theirs] of [
+      [m.pairs.a, m.pairs.b],
+      [m.pairs.b, m.pairs.a],
+    ] as const) {
+      const opponents = theirs.map((t) => t.name).join(" és ");
+      for (const p of ours) {
+        if (isAnonymizedEmail(p.email)) continue;
+        emailMessages.push({
+          toEmail: p.email,
+          input: { to: p.firstName || p.name, opponents, slot: m.slot, matchId: m.id },
+        });
+      }
+    }
+  }
+
+  const statements: BatchItem<"sqlite">[] = [];
+  for (let i = 0; i < claims.length; i += MATCH_CHUNK) {
+    statements.push(
+      db.insert(matchReminders).values(claims.slice(i, i + MATCH_CHUNK).map((c) => ({ ...c, sentAt: now }))),
+    );
+  }
+  statements.push(
+    auditEntry({
+      actorId: input.actorId,
+      action: "match.result_reminder",
+      target: input.matchId !== undefined ? `match:${input.matchId}` : `season:${input.seasonId}`,
+      detail: `phase:${input.phaseNumber} matches:${toSend.length} recipients:${recipients.size}`,
+      leagueId: input.leagueId,
+      at: now,
+    }),
+  );
+
+  const [first, ...rest] = statements;
+  try {
+    await db.batch([first!, ...rest]);
+  } catch (e) {
+    if (/UNIQUE constraint failed/i.test(String(e))) {
+      return { ok: false, error: "Az emlékeztető küldése már folyamatban van vagy nemrég elküldtük." };
+    }
+    throw e;
+  }
+
+  await notifyPlayers("match_result_reminder", notificationMessages, now);
+  await queueMatchResultReminders(emailMessages);
+
+  return {
+    ok: true,
+    matches: toSend.length,
+    recipients: recipients.size,
+    notice: `Elküldtük az eredmény-emlékeztetőt (${toSend.length} meccs, ${recipients.size} játékos).`,
+  };
+}
+

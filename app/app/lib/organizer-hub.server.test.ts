@@ -77,15 +77,18 @@ describe("organizer hub server modules (#378, #380, #381, #387, #389, #391, #401
     ]);
   });
 
-  it("lists waiting pairs and singles split into Párt keres and Nincs párja (#380, #381)", async () => {
+  it("lists waiting pairs and singles split into Párt keres and Nincs párja, including player emails (#380, #381, #458)", async () => {
     const now = new Date("2026-11-15T12:00:00Z");
     const wl = await Waiting.leagueWaitingList(1, now);
     expect(wl.nextRoundPairs.map((p) => p.pairId)).toEqual([2]);
     expect(wl.nextRoundPairs[0].joinsPhase).toBe(2);
     expect(wl.nextRoundPairs[0].isNew).toBe(true);
+    expect(wl.nextRoundPairs[0].players.map((p) => p.email)).toEqual(["u3@x.hu", "u4@x.hu"]);
     expect(wl.notEnteredPairs).toHaveLength(0);
     expect(wl.seekingSingles.map((s) => s.id)).toEqual(["s1"]);
+    expect(wl.seekingSingles[0]!.email).toBe("s1@x.hu");
     expect(wl.otherSingles.map((s) => s.id)).toEqual(["s2"]);
+    expect(wl.otherSingles[0]!.email).toBe("s2@x.hu");
     expect(wl.counts).toEqual({ total: 3, pairs: 1, nextRound: 1, notEntered: 0, seeking: 1, noPair: 1 });
   });
 

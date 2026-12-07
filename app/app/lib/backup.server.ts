@@ -42,8 +42,10 @@ export type Limits = {
   pageRows: number;
   // Characters of SQL one run builds before it writes a piece.
   stepChars: number;
+  // Maximum daily backup files permitted in R2 before stopping (#288).
+  maxFiles?: number;
 };
-export const LIMITS: Limits = { maxOps: 40, pageRows: 200, stepChars: 400_000 };
+export const LIMITS: Required<Limits> = { maxOps: 40, pageRows: 200, stepChars: 400_000, maxFiles: 50 };
 
 // The most pieces one run can glue: one get per piece, and besides them the
 // file check, the state, the write, the listing, the pruning and the cleanup,
@@ -68,7 +70,7 @@ type State = {
 export type StepResult =
   | { status: "skipped" | "done" }
   | { status: "progress"; parts: number; table: string | null; ops: number }
-  | { status: "finished"; key: string; bytes: number; parts: number; maxParts: number; deleted: number; ops: number };
+  | { status: "finished"; key: string; bytes: number; parts: number; maxParts: number; files: number; maxFiles: number; deleted: number; ops: number };
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const ROWID = "__rowid";
@@ -171,6 +173,19 @@ export async function exportStep(
   if (ops + state.parts.length + 5 > limits.maxOps) {
     return { status: "progress", parts: state.parts.length, table: null, ops };
   }
+  const maxFiles = limits.maxFiles ?? LIMITS.maxFiles;
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    ops++;
+    const page = await bucket.list({ prefix: BACKUP_PREFIX, cursor });
+    keys.push(...page.objects.map((o) => o.key));
+    if (keys.length >= maxFiles) {
+      throw new Error(`backup: ${keys.length} files in ${BACKUP_PREFIX} reached the file ceiling (${maxFiles}); check the R2 bucket`);
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+
   const total = state.parts.reduce((n, p) => n + p.size, 0);
   const { readable, writable } = new FixedLengthStream(total);
   ops++;
@@ -188,23 +203,25 @@ export async function exportStep(
   feeding.catch(() => {});
   await Promise.all([putting, feeding]);
 
-  // Only after the new file is safely written.
-  const keys: string[] = [];
-  let cursor: string | undefined;
-  do {
-    ops++;
-    const page = await bucket.list({ prefix: BACKUP_PREFIX, cursor });
-    keys.push(...page.objects.map((o) => o.key));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  const old = keysToDelete(keys);
+  const afterKeys = [...new Set([...keys, key])];
+  const old = keysToDelete(afterKeys);
   if (old.length) {
     ops++;
     await bucket.delete(old);
   }
   ops++;
   await bucket.delete([...state.parts.map((p) => p.key), stateKey]);
-  return { status: "finished", key, bytes: total, parts: state.parts.length, maxParts: maxParts(limits), deleted: old.length, ops };
+  return {
+    status: "finished",
+    key,
+    bytes: total,
+    parts: state.parts.length,
+    maxParts: maxParts(limits),
+    files: afterKeys.length - old.length,
+    maxFiles,
+    deleted: old.length,
+    ops,
+  };
 }
 
 // Pieces of an earlier day that never got finished: report and delete them.

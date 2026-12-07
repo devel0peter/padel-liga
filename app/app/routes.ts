@@ -62,6 +62,7 @@ export default [
       route("admin/leagues/:league/seasons", "routes/admin.league-seasons.tsx"),
       route("admin/leagues/:league/seasons/:season", "routes/admin.season.tsx"),
       route("admin/leagues/:league/seasons/:season/rounds/:round", "routes/admin.round.tsx"),
+      route("admin/leagues/:league/seasons/:season/rounds/:round/switch", "routes/admin.round-switch.tsx"),
       route("admin/leagues/:league/seasons/:season/entries", "routes/admin.season-entries.tsx"),
       route("admin/leagues/:league/seasons/:season/groups", "routes/admin.season-groups.tsx"),
       route("admin/leagues/:league/pairs", "routes/admin.league-pairs.tsx"),

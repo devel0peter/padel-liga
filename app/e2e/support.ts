@@ -244,9 +244,33 @@ export function d1(select: string): Record<string, unknown>[] {
       }).toString();
       return (JSON.parse(out) as { results: Record<string, unknown>[] }[])[0].results;
     } catch (e) {
-      if (attempt >= 3) {
+      if (attempt >= 5) {
         const err = e as Error & { stderr?: Buffer | string };
         const stderr = err.stderr?.toString().trim();
+        if (stderr) err.message = `${err.message}\n${stderr}`;
+        throw err;
+      }
+      Atomics.wait(wait, 0, 0, 250 * attempt);
+    }
+  }
+}
+
+function d1Exec(sql: string): void {
+  const args = ["--no-install", ...wranglerLocal(["d1", "execute", "DB", "--command", sql])];
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      execFileSync("npx", args, {
+        cwd: APP_DIR,
+        env: { ...process.env, FORCE_COLOR: "0" },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return;
+    } catch (e) {
+      const err = e as Error & { stderr?: Buffer | string };
+      const stderr = err.stderr?.toString().trim() ?? "";
+      const busy = /SQLITE_BUSY|database is locked/i.test(`${err.message}\n${stderr}`);
+      if (!busy || attempt >= 5) {
         if (stderr) err.message = `${err.message}\n${stderr}`;
         throw err;
       }
@@ -259,11 +283,7 @@ export function d1(select: string): Record<string, unknown>[] {
 // any more (an interest signup in a league city, #83).
 export function d1Insert(sql: string): void {
   if (!/^\s*insert\b/i.test(sql)) throw new Error("d1Insert() only inserts.");
-  execFileSync("npx", ["--no-install", ...wranglerLocal(["d1", "execute", "DB", "--command", sql])], {
-    cwd: APP_DIR,
-    env: { ...process.env, FORCE_COLOR: "0" },
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+  d1Exec(sql);
 }
 
 // One fixture update in the suite's local D1, for a state no page can reach
@@ -271,11 +291,7 @@ export function d1Insert(sql: string): void {
 // in the same spec, so later specs see the walkthrough's state.
 export function d1Update(sql: string): void {
   if (!/^\s*update\b/i.test(sql)) throw new Error("d1Update() only updates.");
-  execFileSync("npx", ["--no-install", ...wranglerLocal(["d1", "execute", "DB", "--command", sql])], {
-    cwd: APP_DIR,
-    env: { ...process.env, FORCE_COLOR: "0" },
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+  d1Exec(sql);
 }
 
 // One fixture delete in the suite's local D1: a spec that brought its own rows
@@ -283,11 +299,7 @@ export function d1Update(sql: string): void {
 // walkthrough's state.
 export function d1Delete(sql: string): void {
   if (!/^\s*delete\b/i.test(sql)) throw new Error("d1Delete() only deletes.");
-  execFileSync("npx", ["--no-install", ...wranglerLocal(["d1", "execute", "DB", "--command", sql])], {
-    cwd: APP_DIR,
-    env: { ...process.env, FORCE_COLOR: "0" },
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+  d1Exec(sql);
 }
 
 // The seeded season's id, from the Szezonok page's links.

@@ -306,14 +306,21 @@ function WaitingTab({ waiting }: { waiting: Route.ComponentProps["loaderData"]["
                     {p.averageElo === null ? "–" : formatElo(p.averageElo)} ·{" "}
                     {p.joinsPhase === null ? "következő szezon" : fromPhase(p.joinsPhase)}
                   </p>
-                  <div className="flex flex-wrap gap-3 text-xs">
+                  <div className="grid gap-1 text-xs">
                     {p.players.map((pl) => (
-                      <span key={pl.id}>
-                        {pl.name}: <PhoneLink phone={pl.phone} />
-                      </span>
+                      <div key={pl.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-medium">{pl.name}:</span>
+                        <PhoneLink phone={pl.phone} className="text-xs" />
+                        <EmailLink email={pl.email} className="text-xs" />
+                      </div>
                     ))}
                   </div>
                 </div>
+                {pairMail(p) && (
+                  <a href={pairMail(p)!} className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold underline">
+                    <Mail className="size-3.5" aria-hidden /> Levél a párnak
+                  </a>
+                )}
               </li>
             ))}
           </ul>
@@ -340,15 +347,24 @@ function WaitingTab({ waiting }: { waiting: Route.ComponentProps["loaderData"]["
                     {p.players.map((pl) => (pl.level ? levelLabel(pl.level) : "–")).join(" / ")} · Elo:{" "}
                     {p.averageElo === null ? "–" : formatElo(p.averageElo)}
                   </p>
-                  <div className="flex flex-wrap gap-3 text-xs">
+                  <div className="grid gap-1 text-xs">
                     {p.players.map((pl) => (
-                      <span key={pl.id}>
-                        {pl.name}: <PhoneLink phone={pl.phone} />
-                      </span>
+                      <div key={pl.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-medium">{pl.name}:</span>
+                        <PhoneLink phone={pl.phone} className="text-xs" />
+                        <EmailLink email={pl.email} className="text-xs" />
+                      </div>
                     ))}
                   </div>
                 </div>
-                {waiting.latestSeasonId !== null && <EnterWaitingPairButton pair={p} seasonId={waiting.latestSeasonId} />}
+                <div className="grid justify-items-end gap-1.5">
+                  {pairMail(p) && (
+                    <a href={pairMail(p)!} className="inline-flex items-center gap-1 text-sm font-semibold underline">
+                      <Mail className="size-3.5" aria-hidden /> Levél a párnak
+                    </a>
+                  )}
+                  {waiting.latestSeasonId !== null && <EnterWaitingPairButton pair={p} seasonId={waiting.latestSeasonId} />}
+                </div>
               </li>
             ))}
           </ul>
@@ -382,8 +398,9 @@ function WaitingTab({ waiting }: { waiting: Route.ComponentProps["loaderData"]["
                     <p className="text-xs text-muted-foreground">
                       {s.seeking ? `Párt keres: ${formatDateTime(new Date(s.since))} óta` : `Regisztrált: ${formatDateTime(new Date(s.since))}`}
                     </p>
-                    <div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <PhoneLink phone={s.phone} />
+                      <EmailLink email={s.email} />
                     </div>
                   </div>
                 </li>
@@ -736,7 +753,7 @@ export default function LeaguePlayers({ loaderData }: Route.ComponentProps) {
         }
       />
       <p className="text-sm text-muted-foreground">
-        {totalPlayers} regisztrált játékos · {activePairsCount} aktív pár · {waiting.counts.total} várakozó. Az e-mail-címüket nem látod.
+        {totalPlayers} regisztrált játékos · {activePairsCount} aktív pár · {waiting.counts.total} várakozó.
       </p>
 
       <Segmented

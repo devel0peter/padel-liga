@@ -288,14 +288,30 @@ export default function AdminSeason({ loaderData, actionData }: Route.ComponentP
                 ))}
               </ListCard>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" asChild>
-                  <Link to={`${base}/rounds/${rounds.find((r) => r.state === "running")?.number ?? 1}?tab=groups`}>
-                    Csoportok
-                  </Link>
-                </Button>
-                {extension && <ExtendDialog extension={extension} />}
-              </div>
+              {(() => {
+                let upcomingSwitch: number | null = null;
+                for (let i = rounds.length - 1; i >= 1; i--) {
+                  if (rounds[i - 1]!.state !== "not_started" && rounds[i]!.state === "not_started") {
+                    upcomingSwitch = rounds[i]!.number;
+                    break;
+                  }
+                }
+                return (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to={`${base}/rounds/${rounds.find((r) => r.state === "running")?.number ?? 1}?tab=groups`}>
+                        Csoportok
+                      </Link>
+                    </Button>
+                    {upcomingSwitch !== null && (
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to={`${base}/rounds/${upcomingSwitch}/switch`}>Körváltás ({upcomingSwitch}. kör)</Link>
+                      </Button>
+                    )}
+                    {extension && <ExtendDialog extension={extension} />}
+                  </div>
+                );
+              })()}
             </>
           )}
         </section>

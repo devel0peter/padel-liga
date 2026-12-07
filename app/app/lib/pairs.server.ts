@@ -152,7 +152,7 @@ async function lockedPairs(leagueId: number, now: Date): Promise<Map<number, num
 }
 
 // Every pair of the league, active ones first, newest first.
-export async function leaguePairs(leagueId: number, now = new Date()): Promise<LeaguePairRow[]> {
+export async function leaguePairs(leagueId: number, now?: Date): Promise<LeaguePairRow[]> {
   const rows = await db
     .select({
       id: pairs.id,
@@ -177,9 +177,11 @@ export async function leaguePairs(leagueId: number, now = new Date()): Promise<L
     .where(eq(pairs.leagueId, leagueId))
     .orderBy(asc(pairs.status), desc(pairs.id));
   if (rows.length === 0) return [];
-  const seasons = homeSeasons(await listSeasons(leagueId), now);
+  const rawSeasons = await listSeasons(leagueId);
+  const effectiveNow = now ?? new Date();
+  const seasons = homeSeasons(rawSeasons, effectiveNow);
   const [locked, entries] = await Promise.all([
-    lockedPairs(leagueId, now),
+    lockedPairs(leagueId, effectiveNow),
     seasons.length
       ? db
           .select({
@@ -214,8 +216,8 @@ export async function leaguePairs(leagueId: number, now = new Date()): Promise<L
       locked: locked.has(r.id),
       lockedIn: locked.get(r.id) ?? [],
       entry,
-      optOut: entry?.status === "approved" && optOutPhase !== null ? { round: optOutPhase, ended: !!optOutEnd && optOutEnd < now } : null,
-      entryAction: r.status === "active" ? organizerEntryAction(seasons, entry, now) : null,
+      optOut: entry?.status === "approved" && optOutPhase !== null ? { round: optOutPhase, ended: !!optOutEnd && optOutEnd < effectiveNow } : null,
+      entryAction: r.status === "active" ? organizerEntryAction(seasons, entry, effectiveNow) : null,
       season: seasons[0]?.name ?? null,
     };
   });

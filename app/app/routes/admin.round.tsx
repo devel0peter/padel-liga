@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronRight, RefreshCw, Search, Send, Sparkles, TriangleAlert } from "lucide-react";
 import { data, Form, Link, useLocation, useNavigation, useSearchParams, useSubmit } from "react-router";
 
@@ -53,6 +53,7 @@ import {
 import { getLeague } from "~/lib/leagues.server";
 import { filterMatches, OVERVIEW_STATUSES, parseFilter, STUCK_TEXT } from "~/lib/match-overview";
 import { phaseOverview, type OverviewMatch } from "~/lib/match-overview.server";
+import { roundManualResultReminderState, sendManualResultReminders } from "~/lib/match-reminders.server";
 import { groupLine, type Tone } from "~/lib/matches";
 import { clubMatchCounts } from "~/lib/organizer-stats.server";
 import { article, versusText } from "~/lib/results";
@@ -68,13 +69,10 @@ import {
   type Origin,
   originText,
   OUTDATED_DRAFT,
-  PREVIEW_TITLE,
-  previewText,
   RECOMPUTE_HINT,
-  undecidedText,
   waitingText,
 } from "~/lib/round-switch";
-import { draftOutdated, generateRoundSwitchDraft, publishRoundSwitch, roundSwitch, roundSwitchPreview } from "~/lib/round-switch.server";
+import { draftOutdated, generateRoundSwitchDraft, publishRoundSwitch, roundSwitch } from "~/lib/round-switch.server";
 import { seasonOfLeague } from "~/lib/season-entries.server";
 import { isWaiting, WAITING_NO_GROUPS } from "~/lib/seasons";
 import { SITE_NAME } from "~/lib/site";
@@ -162,22 +160,25 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const projection = overview && running ? await phaseProjection(season.id, phaseNumber) : null;
   const decisions = new Map(projection?.matches.map((m) => [m.id, m.decision]) ?? []);
+  const manualReminder =
+    overview && overview.matches.some((m) => m.missingResult) ? await roundManualResultReminderState(season.id, phaseNumber, now) : null;
 
   const publishedAt = stored.find((g) => g.publishedAt)?.publishedAt ?? null;
   const draft = stored.length > 0 && !publishedAt;
   const players = stored.reduce((n, g) => n + 2 * g.pairs.length, 0);
 
-  const previewPhase = publishedAt ? phaseNumber + 1 : stored.length === 0 && phaseNumber > FIRST_PHASE ? phaseNumber : null;
-  const p =
-    previewPhase && season.phases.some((x) => x.number === previewPhase) ? await roundSwitchPreview(season.id, previewPhase, now) : null;
-  const preview = p && {
-    nextPhase: p.nextPhase,
-    endingPhase: p.endingPhase,
-    fast: p.fast,
-    undecided: p.undecided,
-    groups: p.draft.map((pairs, i) => groupView({ number: i + 1, pairs }, p.origins, p.changes)),
-    leaving: leavingView(p.leaving),
-  };
+  let nextRoundSwitch: { targetRound: number; hasDraft: boolean } | null = null;
+  if (publishedAt) {
+    const nextRound = phaseNumber + 1;
+    if (season.phases.some((x) => x.number === nextRound)) {
+      const nextStored = await phaseGroups(season.id, nextRound);
+      if (!nextStored.some((g) => g.publishedAt)) {
+        nextRoundSwitch = { targetRound: nextRound, hasDraft: nextStored.length > 0 };
+      }
+    }
+  } else if (phaseNumber > FIRST_PHASE) {
+    nextRoundSwitch = { targetRound: phaseNumber, hasDraft: draft };
+  }
 
   let groupsData: {
     publishedAt: Date | null;
@@ -195,7 +196,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       leaving: ReturnType<typeof leavingView>;
       disputes: { matchId: number; kind: string; group: number; names: string }[];
     };
-    preview: typeof preview;
+    nextRoundSwitch: typeof nextRoundSwitch;
   };
 
   if (phaseNumber === FIRST_PHASE) {
@@ -216,7 +217,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       players,
       groups: stored.map((g) => groupView(g)),
       switch: null,
-      preview,
+      nextRoundSwitch,
     };
   } else {
     const s = publishedAt ? null : await roundSwitch(season.id, phaseNumber, now);
@@ -243,7 +244,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           names: d.pairs.map((x) => pairName(x.players)).join(" – "),
         })),
       },
-      preview,
+      nextRoundSwitch,
     };
   }
 
@@ -264,6 +265,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           projection: projection && projectionView(projection),
         }
       : null,
+    manualReminder,
     groupsData,
     clubStats,
   };
@@ -272,10 +274,27 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 type ActionData = { error?: string; notice?: string };
 
 export async function action({ request, params }: Route.ActionArgs): Promise<ActionData> {
-  const { actor, season, phaseNumber } = await scope(request, params);
+  const { league, actor, season, phaseNumber } = await scope(request, params);
   const form = await request.formData();
   const intent = form.get("intent");
   if (isWaiting(season)) return { error: WAITING_NO_GROUPS };
+  if (intent === "remind-missing-results") {
+    const rawMatch = form.get("matchId");
+    let matchId: number | undefined;
+    if (rawMatch !== null && String(rawMatch) !== "") {
+      const parsed = Number(rawMatch);
+      if (!Number.isInteger(parsed) || parsed <= 0) throw new Response("Hibás kérés.", { status: 400 });
+      matchId = parsed;
+    }
+    const result = await sendManualResultReminders({
+      actorId: actor.id,
+      leagueId: league.id,
+      seasonId: season.id,
+      phaseNumber,
+      matchId,
+    });
+    return result.ok ? { notice: result.notice } : { error: result.error };
+  }
   if (intent === "generate") {
     if (phaseNumber === FIRST_PHASE) {
       const result = await generateDraft(season.id, actor.id);
@@ -579,11 +598,13 @@ function GroupCard({ group, groups, editable }: { group: GroupItem; groups: Grou
 }
 
 export default function AdminRound({ loaderData, actionData }: Route.ComponentProps) {
-  const { league, season, phaseNumber, phase, running, published, overview, groupsData, clubStats } = loaderData;
+  const { league, season, phaseNumber, phase, running, published, overview, manualReminder, groupsData, clubStats } = loaderData;
+  const [remindTarget, setRemindTarget] = useState<{ matchId?: number; matches: number; recipients: number; label: string } | null>(null);
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const tab = parseTab(params.get("tab"));
   const busy = useNavigation().state !== "idle";
+  const submit = useSubmit();
   const backUrl = `${location.pathname}${location.search}`;
 
   const setTab = (next: string) => {
@@ -668,26 +689,120 @@ export default function AdminRound({ loaderData, actionData }: Route.ComponentPr
                 if (missing.length === 0) return null;
                 return (
                   <Card className="max-w-3xl border-amber-300 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20">
-                    <CardContent className="grid gap-2 pt-4">
-                      <p className="m-0 text-sm font-semibold">Eredmény hiányzik ({missing.length})</p>
-                      <p className="m-0 text-xs text-muted-foreground">
-                        Ezeknek a meccseknek lejárt a leegyeztetett időpontja, de még nincs beírt eredményük.
-                      </p>
-                      <ul className="grid gap-1.5">
-                        {missing.map((m) => (
-                          <li key={m.id} className="flex items-center justify-between gap-2 text-sm">
-                            <span>
-                              {m.groupNumber}. csoport · {m.names.a} – {m.names.b}
-                            </span>
-                            <Link
-                              to={`/admin/leagues/${league.slug}/matches/${m.id}?from=${encodeURIComponent(backUrl)}`}
-                              className="shrink-0 font-medium underline underline-offset-4"
-                            >
-                              Megnyitás
-                            </Link>
-                          </li>
-                        ))}
+                    <CardContent className="grid gap-3 pt-4">
+                      <div className="grid gap-1">
+                        <p className="m-0 text-sm font-semibold">Eredmény hiányzik ({missing.length})</p>
+                        <p className="m-0 text-xs text-muted-foreground">
+                          Ezeknek a meccseknek lejárt a leegyeztetett időpontja, de még nincs beírt eredményük.
+                        </p>
+                        {manualReminder?.lastSentAt && (
+                          <p className="m-0 text-xs text-muted-foreground">
+                            Utolsó emlékeztető: {formatDateTime(new Date(manualReminder.lastSentAt))}
+                          </p>
+                        )}
+                      </div>
+                      <ul className="grid gap-2">
+                        {missing.map((m) => {
+                          const info = manualReminder?.byMatch[m.id];
+                          return (
+                            <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                              <div className="grid gap-0.5">
+                                <span>
+                                  {m.groupNumber}. csoport · {m.names.a} – {m.names.b}
+                                </span>
+                                {info?.openNoShow ? (
+                                  <span className="text-xs text-muted-foreground">Nem jöttek el jelentés nyitva</span>
+                                ) : info?.lastSentAt ? (
+                                  <span className="text-xs text-muted-foreground">Emlékeztető: {formatDateTime(new Date(info.lastSentAt))}</span>
+                                ) : null}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-3">
+                                {manualReminder?.beforeResolution && info?.eligible && !info.inCooldown && missing.length > 1 && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setRemindTarget({
+                                        matchId: m.id,
+                                        matches: 1,
+                                        recipients: info.recipientCount,
+                                        label: `${m.groupNumber}. csoport · ${m.names.a} – ${m.names.b}`,
+                                      })
+                                    }
+                                  >
+                                    Emlékeztető
+                                  </Button>
+                                )}
+                                <Link
+                                  to={`/admin/leagues/${league.slug}/matches/${m.id}?from=${encodeURIComponent(backUrl)}`}
+                                  className="shrink-0 font-medium underline underline-offset-4"
+                                >
+                                  Megnyitás
+                                </Link>
+                              </div>
+                            </li>
+                          );
+                        })}
                       </ul>
+                      {manualReminder?.beforeResolution && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-300/60 pt-2.5 dark:border-amber-900/60">
+                          {manualReminder.eligibleMatchIds.length === 0 ? (
+                            <p className="m-0 text-xs text-muted-foreground">
+                              Az elmúlt 6 órában már ment ki emlékeztető, vagy nyitott „Nem jöttek el” jelentés van.
+                            </p>
+                          ) : (
+                            <p className="m-0 text-xs text-muted-foreground">
+                              {manualReminder.eligibleMatchIds.length} meccs · {manualReminder.recipientCount} aktív játékos
+                            </p>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy || manualReminder.eligibleMatchIds.length === 0}
+                            onClick={() =>
+                              setRemindTarget({
+                                matches: manualReminder.eligibleMatchIds.length,
+                                recipients: manualReminder.recipientCount,
+                                label: "a hiányzó eredményű meccsekre",
+                              })
+                            }
+                          >
+                            <Send className="size-3.5" aria-hidden />
+                            Emlékeztető küldése
+                          </Button>
+                        </div>
+                      )}
+                      <AlertDialog open={remindTarget !== null} onOpenChange={(open) => !open && setRemindTarget(null)}>
+                        {remindTarget && (
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Eredmény-emlékeztető küldése</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                {remindTarget.matches} meccs · {remindTarget.recipients} játékos ({remindTarget.label}) kap értesítést az
+                                appban, push-ban és e-mailben, a beállításaik szerint.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Mégse</AlertDialogCancel>
+                              <AlertDialogAction
+                                disabled={busy}
+                                onClick={() => {
+                                  const fd = new FormData();
+                                  fd.set("intent", "remind-missing-results");
+                                  if (remindTarget.matchId !== undefined) fd.set("matchId", String(remindTarget.matchId));
+                                  submit(fd, { method: "post" });
+                                  setRemindTarget(null);
+                                }}
+                              >
+                                Küldés
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        )}
+                      </AlertDialog>
                     </CardContent>
                   </Card>
                 );
@@ -762,6 +877,30 @@ export default function AdminRound({ loaderData, actionData }: Route.ComponentPr
                         </li>
                       ))}
                     </ul>
+                  </CardContent>
+                </Card>
+              )}
+
+              {groupsData.nextRoundSwitch && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="font-display text-base font-bold">
+                      {groupsData.nextRoundSwitch.hasDraft
+                        ? `${groupsData.nextRoundSwitch.targetRound}. kör tervezete`
+                        : `${groupsData.nextRoundSwitch.targetRound}. kör előzetes beosztása`}
+                    </CardTitle>
+                    <CardDescription>
+                      {groupsData.nextRoundSwitch.hasDraft
+                        ? "A körváltás tervezetét a dedikált Körváltás oldalon tudod átnézni, módosítani és közzétenni."
+                        : "Nézd meg a várható feljutásokat, kieséseket, kilépő és új párokat a Körváltás oldalon."}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to={`/admin/leagues/${league.slug}/seasons/${season.id}/rounds/${groupsData.nextRoundSwitch.targetRound}/switch`}>
+                        Körváltás megnyitása
+                      </Link>
+                    </Button>
                   </CardContent>
                 </Card>
               )}
@@ -869,21 +1008,6 @@ export default function AdminRound({ loaderData, actionData }: Route.ComponentPr
                     </ul>
                   </CardContent>
                 </Card>
-              )}
-
-              {groupsData.preview && (
-                <section className="grid gap-3 pt-4" aria-label={PREVIEW_TITLE}>
-                  <SectionLabel>{PREVIEW_TITLE}</SectionLabel>
-                  <p className="text-sm text-muted-foreground">
-                    {previewText(groupsData.preview.nextPhase, groupsData.preview.endingPhase)}{" "}
-                    {groupsData.preview.undecided > 0 && undecidedText(groupsData.preview.undecided)}
-                  </p>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {groupsData.preview.groups.map((g) => (
-                      <GroupCard key={g.number} group={g} groups={groupsData.preview!.groups} editable={false} />
-                    ))}
-                  </div>
-                </section>
               )}
             </>
           )}

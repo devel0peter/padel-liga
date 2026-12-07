@@ -1,6 +1,7 @@
 import { Link, useLocation, useRouteLoaderData } from "react-router";
 
 import { FEEDBACK_LINK, FeedbackDialog } from "~/components/feedback-form";
+import { APP_VERSION } from "~/lib/app-version";
 import { CONTACT_EMAIL, FACEBOOK_URL, SITE_NAME } from "~/lib/site";
 
 export function Wrap({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -79,7 +80,12 @@ export function SiteFooter() {
   return (
     <footer className="py-10 text-sm text-muted-foreground">
       <Wrap className="flex flex-wrap justify-between gap-4">
-        <span>{SITE_NAME}</span>
+        <span>
+          {SITE_NAME}{" "}
+          <span className="ml-1 text-xs text-muted-foreground/70" aria-label={`Verzió: ${APP_VERSION}`}>
+            {APP_VERSION}
+          </span>
+        </span>
         <span>
           Kapcsolat: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
         </span>

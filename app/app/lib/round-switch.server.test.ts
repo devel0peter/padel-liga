@@ -225,19 +225,20 @@ describe("roundSwitch (#12, #35, #463)", () => {
 
   it("maps a returning player by their current Elo into targetDivision (1250 -> rez) and places at division bottom", async () => {
     addPair(9, { joinsPhase: 2 });
-    // Rated player (1500) + kezdő (1000) = 1250 -> rez; in 2 groups (Bronz 1, Réz 2)
-    // the local split puts pair 9 at the bottom of the expanded ladder; a bronz
-    // pair (1400) splits at E = 0 into the new middle group (index 1).
+    // Rated player (1500) + kezdő (1000) = 1250 -> rez. 9 pairs are planned as
+    // 3+3+3 (D196): Bronz G1, Réz G2, Rookie G3, so a rez pair enters G2 (index
+    // 1) and a bronz pair (1400) G1 (index 0).
     h.raw.exec("update users set elo = 1500 where id = 'p9a'");
     finishAll();
     const rez = (await R.roundSwitch(1, 2, AFTER))!;
     expect(rez.newPairs.map((n) => [n.rating, n.targetDivision])).toEqual([[1250, "rez"]]);
-    expect(ids(rez.draft)[2]).toContain(9);
+    expect(rez.draft.map((g) => g.length)).toEqual([3, 3, 3]);
+    expect(ids(rez.draft)[1]).toContain(9);
 
     h.raw.exec("update users set elo = 1800 where id = 'p9a'"); // (1800+1000)/2 = 1400 -> bronz
     const bronz = (await R.roundSwitch(1, 2, AFTER))!;
     expect(bronz.newPairs.map((n) => [n.rating, n.targetDivision])).toEqual([[1400, "bronz"]]);
-    expect(ids(bronz.draft)[1]).toContain(9);
+    expect(ids(bronz.draft)[0]).toContain(9);
   });
 });
 

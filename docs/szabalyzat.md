@@ -25,7 +25,7 @@ A részleteket lent találod.
 10. [A szezon vége és a díjak](#section-10)
 
 ## 1. A liga lényege és a divíziók
-- Párok jelentkeznek, akik szint szerint **4 páros csoportokba** kerülnek. Ha a párok száma nem osztható néggyel, néhány csoport 3 páros.
+- Párok jelentkeznek, akik szint szerint **4 páros csoportokba** kerülnek. Ha a párok száma nem osztható néggyel, a liga legalsó csoportjai 3 párosak.
 - Minden héten **egy meccset** játszotok a csoportotok egy másik párjával. 3 páros csoportban minden pár 2 meccset játszik, és egy héten szabad.
 - Egy kör **3 hétig** tart: ennyi idő alatt mindenki mindenkivel játszik a csoportban.
 - A kör végén a csoport **első helyezettje feljebb lép**, az **utolsó lejjebb kerül**.
@@ -136,7 +136,7 @@ Ha minden lépés után is holtverseny marad, a csoportbeosztás sorrendje dönt
 - **Állandó partnercsere után** az új pár a régi pár helyét kapja meg: ha a régi pár megnyerte a csoportját, az új pár egy csoporttal feljebb kezd, ha utolsó lett, egy csoporttal lejjebb. Ha a maradó játékos a „Nem folytatom” gombot nyomja meg, a pár kilép a kör végén, és a csere nem jön létre.
 - **Új párok a szezon közben** (később nevezők, a szervező párcseréje után és visszatérők):
   - Az új pár a saját Élő-pontja szerinti divízió (`1350+` Bronz, `1150–1349` Réz, `1150` alatt Rookie) legalsó csoportjába kerül, a divízióhatárok (a csoportok harmadai) megtartásával.
-  - Ha a célzott divízió alján van üres hely, oda lép be; ha minden csoport teli van, új csoport(ok) nyílnak a divízió alján, vagy helyben alakulnak rugalmas 3 páros csoportok, hogy a már bent lévő párokat minél kevésbé mozdítsuk el.
+  - A csoportok 4 párosak, 3 páros csoport csak a liga legalján lehet. Ha egy új pár miatt egy csoportban 5 pár lenne, a csoport egy párt egy csoporttal lejjebb ad: elsőként a csoportban maradó párok közül a rosszabb helyezettet. A csoportgyőztes mindig feljebb lép, és az új pár legfeljebb egy csoporttal kerülhet a divíziója alá.
   - A meglévő párok Élő-pontja kizárólag tájékoztató adat (és az utolsó holtversenydöntő a csoportban), a körváltásnál soha nem rendezi át és nem mozgatja el őket az elért helyezésükből.
   - A beosztást a kör indulása előtt a szervező átnézi.
 

@@ -36,7 +36,7 @@ import { pairsLeavingAfterPhase } from "./strikes.server";
 // 12:00, deadline.server.ts), the cron drafts the next phase's groups from
 // the ending phase's final tables (packages/rules roundSwitchDraft:
 // 1-up/1-down, leavers out and holes filled by pótfeljutás, new pairs placed
-// at division bottoms with flexible 3-pair groups). The organizer reviews the
+// at division bottoms, groups of 4 with 3s only at the bottom, D196). The organizer reviews the
 // draft on Körváltás (/admin/.../rounds/:round/switch), moves pairs, rebuilds
 // it from the current results ("Tervezet újraszámolása") and publishes it by
 // hand, which creates the phase's matches and sends the new-phase emails

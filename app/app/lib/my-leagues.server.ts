@@ -264,7 +264,7 @@ export async function myLeaguesAction(user: User, form: FormData, now = new Date
     return result.ok ? { season, ok: true } : { season, error: result.error };
   }
   if (form.get("intent") !== "enter" || !Number.isInteger(season) || season <= 0) throw new Response("Hibás kérés.", { status: 400 });
-  const result = await applyToSeason(user, season);
+  const result = await applyToSeason(user, season, now);
   return result.ok ? { season, notice: enteredNotice(result.joins) } : { season, error: result.error };
 }
 

@@ -233,148 +233,123 @@ describe("roundSwitchDraft: hole filling by pótfeljutás (#463 req 3)", () => {
   });
 });
 
-describe("roundSwitchDraft: new pairs at division bottom with flexible 3-pair groups (#463 req 4-6)", () => {
-  it("3, 4, 6, 7 new pairs in a full division form dedicated groups at division bottom with 0 continuing pairs displaced", () => {
-    for (const [count, expectedAddedSizes] of [
-      [3, [3]],
-      [4, [4]],
-      [6, [3, 3]],
-      [7, [4, 3]],
-      [8, [4, 4]],
-    ] as const) {
-      const t = tables(4, 4, 4, 4, 4, 4);
-      const base = promoteAndRelegate(t, false);
-      const newPairs = Array.from({ length: count }, (_, i) => p(`NB${i + 1}`, 1400)); // all Bronz
-      const { groups, reasons } = roundSwitchDraft({ tables: t, fast: false, leaves: none, newPairs });
-      expect(groups.map((g) => g.length)).toEqual([4, 4, ...expectedAddedSizes, 4, 4, 4, 4]);
-      // Every continuing group kept its exact pairs without displacement!
-      expect(ids(groups.slice(0, 2))).toEqual(ids(base.slice(0, 2)));
-      expect(ids(groups.slice(2 + expectedAddedSizes.length))).toEqual(ids(base.slice(2)));
-      for (const np of newPairs) expect(reasons.get(np)).toBe("new");
+/** The group index each continuing pair gets from 1-up/1-down alone (no leavers, no new pairs). */
+const baseIndex = (t: readonly (readonly Pair[])[]) => new Map(promoteAndRelegate(t, false).flatMap((g, i) => g.map((x) => [x.id, i] as const)));
+const sizesOf = (groups: readonly (readonly unknown[])[]) => groups.map((g) => g.length);
+
+describe("roundSwitchDraft: groups of 4, 3-pair groups only at the very bottom (D196)", () => {
+  it("plans the sizes for the final count: whatever the number of new pairs, 3-pair groups only at the bottom", () => {
+    for (let count = 0; count <= 9; count++) {
+      for (const elo of [1000, 1200, 1400]) {
+        const t = tables(4, 4, 4, 4, 4, 4);
+        const newPairs = Array.from({ length: count }, (_, i) => p(`N${i + 1}`, elo));
+        const { groups } = roundSwitchDraft({
+          tables: t,
+          fast: false,
+          leaves: none,
+          newPairs,
+        });
+        expect(sizesOf(groups)).toEqual(switchSizes(24 + count));
+      }
     }
   });
 
-  it("2 or 5 new pairs targeting a full division split only division bottom E into 3+3 (or 3+3+3), touching no other group", () => {
-    for (const count of [2, 5] as const) {
-      const t = tables(4, 4, 4, 4, 4, 4); // Bronz E = G2 (index 1)
-      const base = promoteAndRelegate(t, false);
-      const newPairs = Array.from({ length: count }, (_, i) => p(`NB${i + 1}`, 1400));
-      const { groups, reasons } = roundSwitchDraft({ tables: t, fast: false, leaves: none, newPairs });
-      const expected = count === 2 ? [4, 3, 3, 4, 4, 4, 4] : [4, 3, 3, 3, 4, 4, 4, 4];
-      expect(groups.map((g) => g.length)).toEqual(expected);
-      // G1 untouched, G3..G6 untouched!
-      expect(ids(groups)[0]).toEqual(ids(base)[0]);
-      expect(ids(groups).slice(count === 2 ? 3 : 4)).toEqual(ids(base).slice(2));
-      // G2's worst-placed staying pair (G2P3) joins NB1, NB2 in the new 3-pair group; promoted G3P1 stays in G2!
-      expect(ids(groups)[1]).toEqual(["G1P4", "G2P2", "G3P1"]);
-      expect(ids(groups)[2]).toEqual(["G2P3", "NB1", "NB2"]);
-      expect(reasonsById(reasons).G2P3).toBe("shifted_for_new_pair");
-      expect(reasonsById(reasons).G3P1).toBe("promoted");
-    }
-  });
-
-  it("1 new pair targeting a full division shifts 1 pair per border into an existing 3-pair group below, protecting promoted winners", () => {
-    const t = tables(4, 4, 4, 4, 4, 3); // 3-pair group at G6
-    const { groups, reasons } = roundSwitchDraft({
-      tables: t,
-      fast: false,
-      leaves: none,
-      newPairs: [p("NewBronz", 1400)], // targets E = G2 (index 1)
-    });
-    expect(groups.map((g) => g.length)).toEqual([4, 4, 4, 4, 4, 4]);
-    // G1 untouched; NewBronz enters G2; G2P3 -> G3, G3P3 -> G4, G4P3 -> G5, G5P3 -> G6
-    expect(ids(groups)[0]).toEqual(["G1P1", "G1P2", "G1P3", "G2P1"]);
-    expect(ids(groups)[1]).toContain("NewBronz");
-    expect(ids(groups)[1]).toContain("G3P1"); // promoted winner protected!
-    expect(ids(groups)[2]).toContain("G2P3");
-    expect(ids(groups)[3]).toContain("G3P3");
-    expect(ids(groups)[4]).toContain("G4P3");
-    expect(ids(groups)[5]).toContain("G5P3");
-    expect(reasonsById(reasons)).toMatchObject({
-      NewBronz: "new",
-      G2P3: "shifted_for_new_pair",
-      G3P3: "shifted_for_new_pair",
-      G4P3: "shifted_for_new_pair",
-      G5P3: "shifted_for_new_pair",
-      G3P1: "promoted",
-    });
-  });
-
-  it("1 new pair with all groups full splits only E and E+1 locally from 4+4+1 into 3+3+3, leaving all other groups untouched", () => {
-    const t = tables(4, 4, 4, 4, 4, 4); // Bronz E = G2 (index 1), E+1 = G3 (index 2)
-    const base = promoteAndRelegate(t, false);
+  it("a new pair enters the bottom group of its division and the continuing pairs below make room, one per border, worst staying pair first", () => {
+    const t = tables(4, 4, 4, 4, 4, 4);
     const { groups, reasons } = roundSwitchDraft({
       tables: t,
       fast: false,
       leaves: none,
       newPairs: [p("NewBronz", 1400)],
     });
-    expect(groups.map((g) => g.length)).toEqual([4, 3, 3, 3, 4, 4, 4]);
-    // G1 untouched, and G4..G6 untouched (flexible 3-pair groups stay in place)!
-    expect(ids(groups)[0]).toEqual(ids(base)[0]);
-    expect(ids(groups).slice(4)).toEqual(ids(base).slice(3));
-    // G2 keeps G1P4, G2P2, G3P1; middle group has G2P3 (shifted, 3rd place) + G2P4 (relegated, 4th place) + NewBronz; old G3 keeps G3P2, G3P3, G4P1
-    expect(ids(groups)[1]).toEqual(["G1P4", "G2P2", "G3P1"]);
-    expect(ids(groups)[2]).toEqual(["G2P3", "G2P4", "NewBronz"]);
-    expect(ids(groups)[3]).toEqual(["G3P2", "G3P3", "G4P1"]);
+    // 25 pairs: 4+4+4+4+3+3+3; Bronz is G1-G2 of 7 groups, so NewBronz enters G2.
+    expect(sizesOf(groups)).toEqual([4, 4, 4, 4, 3, 3, 3]);
+    expect(ids(groups)[0]).toEqual(["G1P1", "G1P2", "G1P3", "G2P1"]);
+    expect(ids(groups)[1]).toEqual(["G1P4", "G2P2", "G3P1", "NewBronz"]);
+    expect(ids(groups)[2]).toEqual(["G2P3", "G2P4", "G3P2", "G4P1"]);
     expect(reasonsById(reasons)).toMatchObject({
-      G2P4: "relegated",
-      G2P3: "shifted_for_new_pair",
       NewBronz: "new",
+      G2P3: "shifted_for_new_pair",
+      G3P1: "promoted",
+      G4P1: "promoted",
     });
   });
 
-  it("1 new pair at the very bottom (E = last) with all groups full splits (E-1)+E+1 into 3+3+3 locally", () => {
-    const t = tables(4, 4, 4, 4, 4, 4); // Rookie E = G6 (index 5), E-1 = G5 (index 4)
-    const base = promoteAndRelegate(t, false);
-    const { groups, reasons } = roundSwitchDraft({
+  it("every group winner moves up and no continuing pair ends more than two groups below its 1-up/1-down group when one division takes 4 new pairs", () => {
+    const t = tables(4, 4, 4, 4, 4, 4, 4, 4);
+    const base = baseIndex(t);
+    // 36 pairs, 9 groups: Bronz G1-G3, Réz G4-G6, Rookie G7-G9; the four enter Réz.
+    const newPairs = [p("R1", 1300), p("R2", 1200), p("R3", 1200), p("R4", 1200)];
+    const { groups } = roundSwitchDraft({
       tables: t,
       fast: false,
       leaves: none,
-      newPairs: [p("NewRookie", 1000)],
+      newPairs,
     });
-    expect(groups.map((g) => g.length)).toEqual([4, 4, 4, 4, 3, 3, 3]);
-    expect(ids(groups).slice(0, 4)).toEqual(ids(base).slice(0, 4));
-    expect(ids(groups)[4]).toEqual(["G4P4", "G5P2", "G6P1"]);
-    expect(ids(groups)[5]).toEqual(["G5P3", "G5P4", "G6P2"]);
-    expect(ids(groups)[6]).toEqual(["G6P3", "G6P4", "NewRookie"]);
-    expect(reasonsById(reasons)).toMatchObject({
-      G5P3: "shifted_for_new_pair",
-      G6P3: "shifted_for_new_pair",
-      G6P4: "shifted_for_new_pair",
-      NewRookie: "new",
-    });
+    expect(sizesOf(groups)).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 4]);
+    groups.forEach((g, i) =>
+      g.forEach((x) => {
+        const at = base.get(x.id);
+        if (at === undefined) return;
+        expect(i - at).toBeGreaterThanOrEqual(0);
+        expect(i - at).toBeLessThanOrEqual(2);
+        if (/^G[2-8]P1$/.test(x.id)) expect(i).toBe(Number(x.id[1]) - 2);
+      }),
+    );
   });
 
-  it("fills an open 3-pair E-1 group when 1 new pair targets a full bottom group E ([3, 4]+1 -> [4, 4], [4, 3, 4]+1 -> [4, 4, 4])", () => {
-    const res34 = roundSwitchDraft({
-      tables: tables(3, 4),
+  it("a new pair ends at most one group below the bottom of its division, never at the bottom of the league", () => {
+    const t = tables(4, 4, 4, 4, 4, 4, 4, 4);
+    // The Győr switch of 2026-12-07 in shape: 1 Bronz, 4 Réz and 1 Rookie new pair into 8 full groups.
+    const newPairs = [p("R1", 1300), p("R2", 1200), p("R3", 1200), p("B1", 1500), p("R4", 1200), p("K1", 1000)];
+    const { groups } = roundSwitchDraft({
+      tables: t,
+      fast: false,
+      leaves: none,
+      newPairs,
+    });
+    expect(sizesOf(groups)).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 3, 3]);
+    const at = (id: string) => groups.findIndex((g) => g.some((x) => x.id === id));
+    // 10 groups: Bronz G1-G3 (bottom index 2), Réz G4-G7 (bottom index 6), Rookie G8-G10.
+    expect(at("B1")).toBeGreaterThanOrEqual(2);
+    expect(at("B1")).toBeLessThanOrEqual(3);
+    for (const id of ["R1", "R2", "R3", "R4"]) {
+      expect(at(id)).toBeGreaterThanOrEqual(6);
+      expect(at(id)).toBeLessThanOrEqual(7);
+    }
+    expect(at("K1")).toBe(9);
+    // Every winner (G2P1..G8P1) still moves up a group.
+    for (let g = 2; g <= 8; g++) expect(at(`G${g}P1`)).toBeLessThanOrEqual(g - 2);
+  });
+
+  it("fills a 3-pair group that is no longer at the bottom to 4 by pótfeljutás", () => {
+    const { groups, reasons } = roundSwitchDraft({
+      tables: tables(4, 3, 4, 4),
+      fast: false,
+      leaves: none,
+      newPairs: [],
+    });
+    expect(sizesOf(groups)).toEqual([4, 4, 4, 3]);
+    expect(ids(groups)[1]).toEqual(["G1P4", "G2P2", "G3P1", "G3P2"]);
+    expect(reasonsById(reasons).G3P2).toBe("extra_promoted");
+  });
+
+  it("keeps a 3-pair group at the bottom when the count needs it, and a new pair fills an open bottom seat without moving anyone", () => {
+    const res = roundSwitchDraft({
+      tables: tables(4, 4, 3),
       fast: false,
       leaves: none,
       newPairs: [p("NewRookie", 1000)],
     });
-    expect(res34.groups.map((g) => g.length)).toEqual([4, 4]);
-    expect(ids(res34.groups)[1]).toContain("NewRookie");
-    expect(reasonsById(res34.reasons).NewRookie).toBe("new");
-    expect(reasonsById(res34.reasons).G2P2).toBe("extra_promoted");
-
-    const res434 = roundSwitchDraft({
-      tables: tables(4, 3, 4),
+    expect(sizesOf(res.groups)).toEqual([4, 4, 4]);
+    expect(ids(res.groups)[2]).toEqual(["G2P4", "G3P2", "G3P3", "NewRookie"]);
+    const kept = roundSwitchDraft({
+      tables: tables(4, 4, 3),
       fast: false,
       leaves: none,
-      newPairs: [p("NewRookie", 1000)],
+      newPairs: [],
     });
-    expect(res434.groups.map((g) => g.length)).toEqual([4, 4, 4]);
-    expect(ids(res434.groups)[2]).toContain("NewRookie");
-    expect(reasonsById(res434.reasons).NewRookie).toBe("new");
-    expect(reasonsById(res434.reasons).G3P2).toBe("extra_promoted");
-  });
-
-  it("keeps existing local 3-pair groups in place on subsequent round switches with no forced cascade", () => {
-    const t = tables(4, 3, 4, 4); // local 3-pair group at G2
-    const { groups } = roundSwitchDraft({ tables: t, fast: false, leaves: none, newPairs: [] });
-    expect(groups.map((g) => g.length)).toEqual([4, 3, 4, 4]);
-    expect(ids(groups)[1]).toEqual(["G1P4", "G2P2", "G3P1"]);
+    expect(sizesOf(kept.groups)).toEqual([4, 4, 3]);
   });
 
   it("drafts only new pairs when nobody continues, in entry order within each group", () => {
@@ -416,10 +391,12 @@ describe("roundSwitchDraft: Elo invariance & merit order (#463 req 7)", () => {
     });
     // G2 has G1P4 (fromAbove), G2P3 (stay), G3P1 (promoted), G3P2 (extra_promoted)
     expect(ids(groups)[1]).toEqual(["G1P4", "G2P3", "G3P1", "G3P2"]);
-    // New group below G2 keeps exact entry order N1, N2, N3 despite N2 having higher Elo
-    expect(ids(groups)[2]).toEqual(["N1", "N2", "N3"]);
-  });
-});
+    // The new pairs keep their entry order inside a group, whatever their Elo.
+    for (const g of ids(groups)) {
+      const news = g.filter((id) => id.startsWith("N"));
+      expect(news).toEqual(["N1", "N2", "N3"].filter((id) => news.includes(id)));
+    }
+  });});
 
 describe("default in and opting out (#395)", () => {
   const stays = { strikes: false, optedOut: false, active: true, entered: true };
